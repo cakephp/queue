@@ -16,6 +16,7 @@ declare(strict_types=1);
  */
 namespace Cake\Queue\Job;
 
+use ArrayAccess;
 use Cake\Container\ContainerInterface;
 use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Dto\DtoManager;
@@ -44,6 +45,10 @@ class Message implements JsonSerializable
     protected ?string $dtoHydratedAs = null;
 
     /**
+     * A body that does not decode to an array (corrupt transport payload) is
+     * treated as empty: such messages fail callable resolution downstream
+     * and are rejected as invalid instead of crashing the worker.
+     *
      * @param \Interop\Queue\Message $originalMessage Queue message.
      * @param \Interop\Queue\Context $context Context.
      * @param \Cake\Container\ContainerInterface|null $container DI container instance
@@ -53,7 +58,27 @@ class Message implements JsonSerializable
         protected readonly Context $context,
         protected readonly ?ContainerInterface $container = null,
     ) {
-        $this->parsedBody = json_decode($originalMessage->getBody(), true);
+        $parsed = json_decode($originalMessage->getBody(), true);
+        $this->parsedBody = is_array($parsed) ? $parsed : [];
+    }
+
+    /**
+     * Re-read the transport body into the parsed cache.
+     *
+     * A `Processor.message.seen` listener may rewrite the raw queue message
+     * (for example to normalize a legacy payload) after this message was
+     * constructed. Call this after dispatching `seen` so callable resolution
+     * and job arguments observe the rewritten body.
+     *
+     * @return void
+     */
+    public function refreshParsedBody(): void
+    {
+        $parsed = json_decode($this->originalMessage->getBody(), true);
+        $this->parsedBody = is_array($parsed) ? $parsed : [];
+        $this->callable = null;
+        $this->dto = null;
+        $this->dtoHydratedAs = null;
     }
 
     /**
@@ -107,7 +132,16 @@ class Message implements JsonSerializable
             $object = new $target[0]();
         }
 
-        $this->callable = Closure::fromCallable([$object, $target[1]]);
+        $callable = [$object, $target[1]];
+        if (!is_callable($callable)) {
+            throw new RuntimeException(sprintf(
+                'Message callable `%s::%s` is not callable.',
+                $target[0],
+                $target[1],
+            ));
+        }
+
+        $this->callable = Closure::fromCallable($callable);
 
         return $this->callable;
     }
@@ -143,11 +177,15 @@ class Message implements JsonSerializable
             $data = $this->parsedBody['data'];
         } else {
             // support old jobs that still use args key
-            $data = $this->parsedBody['args'][0];
+            $data = $this->parsedBody['args'][0] ?? null;
         }
 
         if ($key === null) {
             return $data;
+        }
+
+        if (!is_array($data) && !$data instanceof ArrayAccess) {
+            return $default;
         }
 
         return Hash::get($data, $key, $default);
@@ -157,7 +195,7 @@ class Message implements JsonSerializable
      * Get the DTO class name recorded on the message body at dispatch time, if any.
      *
      * This value is metadata for uniqueness hashing and debugging. It is never used
-     * as the hydration target — pass the expected class to `getDto()` instead.
+     * as the hydration target, pass the expected class to `getDto()` instead.
      *
      * @return class-string|null
      */
