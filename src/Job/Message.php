@@ -16,7 +16,9 @@ declare(strict_types=1);
  */
 namespace Cake\Queue\Job;
 
-use Cake\Core\ContainerInterface;
+use ArrayAccess;
+use Cake\Container\ContainerInterface;
+use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Dto\DtoManager;
 use Cake\Utility\Hash;
 use Closure;
@@ -43,16 +45,40 @@ class Message implements JsonSerializable
     protected ?string $dtoHydratedAs = null;
 
     /**
+     * A body that does not decode to an array (corrupt transport payload) is
+     * treated as empty: such messages fail callable resolution downstream
+     * and are rejected as invalid instead of crashing the worker.
+     *
      * @param \Interop\Queue\Message $originalMessage Queue message.
      * @param \Interop\Queue\Context $context Context.
-     * @param \Cake\Core\ContainerInterface|null $container DI container instance
+     * @param \Cake\Container\ContainerInterface|null $container DI container instance
      */
     public function __construct(
         protected readonly QueueMessage $originalMessage,
         protected readonly Context $context,
         protected readonly ?ContainerInterface $container = null,
     ) {
-        $this->parsedBody = json_decode($originalMessage->getBody(), true);
+        $parsed = json_decode($originalMessage->getBody(), true);
+        $this->parsedBody = is_array($parsed) ? $parsed : [];
+    }
+
+    /**
+     * Re-read the transport body into the parsed cache.
+     *
+     * A `Processor.message.seen` listener may rewrite the raw queue message
+     * (for example to normalize a legacy payload) after this message was
+     * constructed. Call this after dispatching `seen` so callable resolution
+     * and job arguments observe the rewritten body.
+     *
+     * @return void
+     */
+    public function refreshParsedBody(): void
+    {
+        $parsed = json_decode($this->originalMessage->getBody(), true);
+        $this->parsedBody = is_array($parsed) ? $parsed : [];
+        $this->callable = null;
+        $this->dto = null;
+        $this->dtoHydratedAs = null;
     }
 
     /**
@@ -100,13 +126,22 @@ class Message implements JsonSerializable
         }
 
         $target = $this->getTarget();
-        if ($this->container && $this->container->has($target[0])) {
+        if ($this->container instanceof ContainerInterface && $this->container->has($target[0])) {
             $object = $this->container->get($target[0]);
         } else {
             $object = new $target[0]();
         }
 
-        $this->callable = Closure::fromCallable([$object, $target[1]]);
+        $callable = [$object, $target[1]];
+        if (!is_callable($callable)) {
+            throw new RuntimeException(sprintf(
+                'Message callable `%s::%s` is not callable.',
+                $target[0],
+                $target[1],
+            ));
+        }
+
+        $this->callable = Closure::fromCallable($callable);
 
         return $this->callable;
     }
@@ -114,8 +149,7 @@ class Message implements JsonSerializable
     /**
      * Get the target class and method.
      *
-     * @return array{string, string}
-     * @phpstan-return array{class-string, string}
+     * @return array{class-string, string}
      */
     public function getTarget(): array
     {
@@ -143,11 +177,15 @@ class Message implements JsonSerializable
             $data = $this->parsedBody['data'];
         } else {
             // support old jobs that still use args key
-            $data = $this->parsedBody['args'][0];
+            $data = $this->parsedBody['args'][0] ?? null;
         }
 
         if ($key === null) {
             return $data;
+        }
+
+        if (!is_array($data) && !$data instanceof ArrayAccess) {
+            return $default;
         }
 
         return Hash::get($data, $key, $default);
@@ -157,7 +195,7 @@ class Message implements JsonSerializable
      * Get the DTO class name recorded on the message body at dispatch time, if any.
      *
      * This value is metadata for uniqueness hashing and debugging. It is never used
-     * as the hydration target — pass the expected class to `getDto()` instead.
+     * as the hydration target, pass the expected class to `getDto()` instead.
      *
      * @return class-string|null
      */
@@ -221,6 +259,9 @@ class Message implements JsonSerializable
 
     /**
      * The maximum number of attempts allowed by the job.
+     *
+     * Resolves the `MaxAttempts` attribute first, then the static `$maxAttempts`
+     * property for backwards compatibility.
      */
     public function getMaxAttempts(): ?int
     {
@@ -228,7 +269,7 @@ class Message implements JsonSerializable
 
         $class = $target[0];
 
-        return $class::$maxAttempts ?? null;
+        return JobAttributeReader::getMaxAttempts($class);
     }
 
     /**

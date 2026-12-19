@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Cake\Queue\Consumption;
 
 use Cake\Event\EventDispatcherTrait;
+use Cake\Queue\Bus\BusProcessor;
 use Cake\Queue\Job\Message;
 use Enqueue\Consumption\Context\MessageResult;
 use Enqueue\Consumption\MessageResultExtensionInterface;
@@ -68,6 +69,7 @@ class LimitAttemptsExtension implements MessageResultExtensionInterface
         }
 
         $newMessage = clone $message;
+        BusProcessor::clearNoRequeueMarker($newMessage);
         $newMessage->setProperty(self::ATTEMPTS_PROPERTY, $attemptNumber);
 
         $queueContext = $context->getContext();

@@ -20,10 +20,25 @@ namespace Cake\Queue\Test\TestCase;
 use BadMethodCallException;
 use Cake\Cache\Cache;
 use Cake\Log\Log;
+use Cake\Queue\Bus\BusFactory;
+use Cake\Queue\Bus\BusStackInterface;
+use Cake\Queue\Bus\Envelope;
+use Cake\Queue\Bus\Stamp\HandledStamp;
+use Cake\Queue\Bus\Stamp\ReceivedStamp;
+use Cake\Queue\Bus\Stamp\SentStamp;
+use Cake\Queue\Bus\Stamp\SkippedAsDuplicateStamp;
+use Cake\Queue\Bus\StampInterface;
+use Cake\Queue\Client\EnqueueClient;
 use Cake\Queue\QueueManager;
 use Cake\TestSuite\TestCase;
-use Enqueue\SimpleClient\SimpleClient;
+use Enqueue\Null\NullConnectionFactory;
+use Interop\Queue\Processor as InteropProcessor;
+use InvalidArgumentException;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Container\ContainerInterface;
+use stdClass;
+use TestApp\Bus\CallbackMiddleware;
 use TestApp\Dto\OrderDto;
 use TestApp\Dto\OrderItemDto;
 use TestApp\Job\LogToDebugJob;
@@ -55,6 +70,7 @@ class QueueManagerTest extends TestCase
         }
 
         QueueManager::drop('test');
+        QueueManager::setContainer(null);
         Log::drop('test');
 
         // delete file based queues
@@ -119,6 +135,70 @@ class QueueManagerTest extends TestCase
 
         $withOrderDtoAgain = QueueManager::getUniqueId('Example', 'hello', $data, 'App\Dto\OrderDto');
         $this->assertSame($withOrderDto, $withOrderDtoAgain, 'same dtoClass and data are the same');
+    }
+
+    public function testSetAndGetContainer()
+    {
+        $this->assertNull(QueueManager::getContainer());
+
+        $container = $this->createStub(ContainerInterface::class);
+        QueueManager::setContainer($container);
+        $this->assertSame($container, QueueManager::getContainer());
+
+        QueueManager::setContainer(null);
+        $this->assertNull(QueueManager::getContainer());
+    }
+
+    public function testEngineUsesStaticContainer()
+    {
+        $container = $this->createMock(ContainerInterface::class);
+        $container->method('has')->willReturn(true);
+        $container->expects($this->once())->method('get')->with(NullConnectionFactory::class)->willReturn(new NullConnectionFactory());
+
+        QueueManager::setContainer($container);
+        try {
+            QueueManager::setConfig('test-container', [
+                'url' => ['transport' => ['dsn' => 'null:', 'connection_factory_class' => NullConnectionFactory::class]],
+            ]);
+            $engine = QueueManager::engine('test-container');
+            $this->assertInstanceOf(EnqueueClient::class, $engine);
+        } finally {
+            QueueManager::setContainer(null);
+        }
+    }
+
+    public function testEnginePerCallContainerOverridesStatic()
+    {
+        $container = $this->createMock(ContainerInterface::class);
+        $container->method('has')->willReturn(true);
+        $container->expects($this->once())->method('get')->with(NullConnectionFactory::class)->willReturn(new NullConnectionFactory());
+
+        $this->assertNull(QueueManager::getContainer());
+        QueueManager::setConfig('test-container', [
+            'url' => ['transport' => ['dsn' => 'null:', 'connection_factory_class' => NullConnectionFactory::class]],
+        ]);
+        try {
+            $engine = QueueManager::engine('test-container', $container);
+            $this->assertInstanceOf(EnqueueClient::class, $engine);
+        } finally {
+            QueueManager::setContainer(null);
+        }
+    }
+
+    public function testSetContainerDropsCachedClients()
+    {
+        QueueManager::setConfig('test', [
+            'url' => 'null:',
+        ]);
+        $first = QueueManager::engine('test');
+
+        QueueManager::setContainer($this->createStub(ContainerInterface::class));
+        try {
+            $second = QueueManager::engine('test');
+            $this->assertNotSame($first, $second);
+        } finally {
+            QueueManager::setContainer(null);
+        }
     }
 
     public function testSetConfig()
@@ -196,7 +276,7 @@ class QueueManagerTest extends TestCase
             'queue' => 'other',
         ]);
         $engine = QueueManager::engine('test');
-        $this->assertInstanceOf(SimpleClient::class, $engine);
+        $this->assertInstanceOf(EnqueueClient::class, $engine);
         $this->assertSame('other', $engine->getDriver()->getConfig()->getRouterQueue());
     }
 
@@ -212,7 +292,7 @@ class QueueManagerTest extends TestCase
             'queue' => 'ignored',
         ]);
         $engine = QueueManager::engine('test');
-        $this->assertInstanceOf(SimpleClient::class, $engine);
+        $this->assertInstanceOf(EnqueueClient::class, $engine);
         $this->assertSame('other', $engine->getDriver()->getConfig()->getRouterQueue());
     }
 
@@ -223,9 +303,16 @@ class QueueManagerTest extends TestCase
             'url' => 'null:',
         ]);
         $engine = QueueManager::engine('test');
-        $this->assertInstanceOf(SimpleClient::class, $engine);
+        $this->assertInstanceOf(EnqueueClient::class, $engine);
 
         $this->assertSame($engine, QueueManager::engine('test'));
+    }
+
+    public function testEngineUnknownConfigThrows()
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Queue config `missing` not found.');
+        QueueManager::engine('missing');
     }
 
     public function testPushInvalidClass()
@@ -233,6 +320,97 @@ class QueueManagerTest extends TestCase
         $this->expectException('\InvalidArgumentException');
         $this->expectExceptionMessage('class does not exist.');
         QueueManager::push('NotARealJob');
+    }
+
+    public function testPushRejectsReceivedStamp()
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'stamps' => [new ReceivedStamp('default')],
+        ]);
+    }
+
+    public function testPushRejectsNonStamp()
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'stamps' => [new stdClass()],
+        ]);
+    }
+
+    /**
+     * @return array<string, array{\Cake\Queue\Bus\StampInterface}>
+     */
+    public static function nonSendableStampProvider(): array
+    {
+        return [
+            'sent' => [new SentStamp('fake')],
+            'skipped' => [new SkippedAsDuplicateStamp()],
+            'handled' => [new HandledStamp(InteropProcessor::ACK)],
+        ];
+    }
+
+    /**
+     * In-memory machinery stamps must not be accepted at dispatch: a forged
+     * `SentStamp` would fake a transport id, a forged
+     * `SkippedAsDuplicateStamp` would fake a duplicate skip.
+     */
+    #[DataProvider('nonSendableStampProvider')]
+    public function testPushRejectsNonSendableStamps(StampInterface $stamp)
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('never leaves the process');
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'stamps' => [$stamp],
+        ]);
+    }
+
+    public function testPushRejectsStampsMetadataKey()
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must not contain a `stamps` key');
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'metadata' => ['stamps' => []],
+        ]);
+    }
+
+    /**
+     * A short-circuiting dispatch middleware is a pipeline misconfiguration,
+     * not a duplicate: `push()` must fail loudly instead of resolving to a
+     * skipped result while nothing reaches the transport.
+     */
+    public function testPushShortCircuitMiddlewareThrows()
+    {
+        QueueManager::setConfig('test', [
+            'url' => $this->getFsQueueUrl(),
+            'queue' => 'test',
+            BusFactory::DISPATCH_MIDDLEWARE => [
+                new CallbackMiddleware(
+                    static fn(Envelope $envelope, BusStackInterface $stack): Envelope => $envelope,
+                ),
+            ],
+        ]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('produced no result');
+
+        try {
+            QueueManager::push(LogToDebugJob::class, [], ['config' => 'test']);
+        } finally {
+            $this->assertFileDoesNotExist($this->getFsQueueUrl() . DS . 'enqueue.app.test');
+        }
     }
 
     public function testMessageIsPushedToQueuePassedAsOption()
@@ -352,6 +530,32 @@ class QueueManagerTest extends TestCase
         QueueManager::push(UniqueJob::class, [], ['config' => 'test']);
         QueueManager::push(UniqueJob::class, [], ['config' => 'test']);
 
+        $fsQueueFile = $this->getFsQueueUrl() . DS . 'enqueue.app.test';
+        $this->assertFileExists($fsQueueFile);
+        $this->assertSame(1, substr_count(file_get_contents($fsQueueFile), 'UniqueJob'));
+    }
+
+    /**
+     * Companion to `testPushShortCircuitMiddlewareThrows`: a duplicate unique
+     * push resolves to a skipped result while the first message WAS sent.
+     * Short-circuits now throw instead.
+     */
+    public function testDuplicateUniquePushReturnsSkippedResultWhileFirstWasSent()
+    {
+        QueueManager::setConfig('test', [
+            'url' => $this->getFsQueueUrl(),
+            'queue' => 'test',
+            'uniqueCache' => [
+                'engine' => 'File',
+            ],
+        ]);
+
+        QueueManager::push(UniqueJob::class, [], ['config' => 'test']);
+        $second = QueueManager::push(UniqueJob::class, [], ['config' => 'test']);
+
+        $this->assertTrue($second->isSkipped());
+        $this->assertFalse($second->isSent());
+        $this->assertNull($second->messageId);
         $fsQueueFile = $this->getFsQueueUrl() . DS . 'enqueue.app.test';
         $this->assertFileExists($fsQueueFile);
         $this->assertSame(1, substr_count(file_get_contents($fsQueueFile), 'UniqueJob'));

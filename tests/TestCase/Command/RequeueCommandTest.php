@@ -25,6 +25,7 @@ use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Enqueue\Null\NullConnectionFactory;
 use Enqueue\Null\NullMessage;
+use TestApp\Bus\TenantStamp;
 use TestApp\Dto\OrderDto;
 use TestApp\Job\DtoJob;
 use TestApp\Job\LogToDebugJob;
@@ -297,6 +298,52 @@ class RequeueCommandTest extends TestCase
         $this->assertStringContainsString('metadata', $contents);
         $this->assertStringContainsString('finance', $contents);
         $this->assertStringContainsString('abc123', $contents);
+
+        unlink($fsQueueFile);
+    }
+
+    public function testRequeuedJobKeepsStamps()
+    {
+        $fsQueuePath = TMP . DS . uniqid('queue');
+        QueueManager::setConfig('default', [
+            'url' => 'file:///' . $fsQueuePath,
+            'queue' => 'default',
+            'stampTypes' => ['TenantStamp' => TenantStamp::class],
+        ]);
+
+        /** @var \Cake\Queue\Model\Table\FailedJobsTable $failedJobsTable */
+        $failedJobsTable = $this->getTableLocator()->get('Cake/Queue.FailedJobs');
+        $failedJobsTable->deleteAll(['1=1']);
+
+        $failedJob = $failedJobsTable->newEntity([
+            'class' => LogToDebugJob::class,
+            'method' => 'execute',
+            'data' => ['example_key' => 'example_value'],
+            'metadata' => [
+                'tags' => ['finance'],
+                'stamps' => [
+                    ['type' => 'TenantStamp', 'v' => 1, 'tenant' => 'tenant:acme'],
+                ],
+            ],
+            'config' => 'default',
+            'priority' => null,
+            'queue' => 'default',
+            'exception' => 'boom',
+        ]);
+        $failedJobsTable->saveOrFail($failedJob);
+
+        $this->exec('queue requeue -f');
+
+        $this->assertOutputContains('Requeueing 1 jobs.');
+        $this->assertOutputContains('1 jobs requeued.');
+
+        $fsQueueFile = $fsQueuePath . DS . 'enqueue.app.default';
+        $this->assertFileExists($fsQueueFile);
+
+        $contents = (string)file_get_contents($fsQueueFile);
+        $this->assertStringContainsString('TenantStamp', $contents);
+        $this->assertStringContainsString('tenant:acme', $contents);
+        $this->assertStringContainsString('finance', $contents);
 
         unlink($fsQueueFile);
     }

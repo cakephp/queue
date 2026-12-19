@@ -9,7 +9,7 @@ use Rector\TypeDeclarationDocblocks\Rector\ClassMethod\DocblockReturnArrayFromDi
 use Rector\ValueObject\PhpVersion;
 
 return RectorConfig::configure()
-    ->withPhpVersion(PhpVersion::PHP_82)
+    ->withPhpVersion(PhpVersion::PHP_85)
     ->withPaths([
         __DIR__ . '/src',
         __DIR__ . '/tests',
