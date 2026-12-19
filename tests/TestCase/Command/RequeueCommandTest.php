@@ -300,4 +300,50 @@ class RequeueCommandTest extends TestCase
 
         unlink($fsQueueFile);
     }
+
+    public function testRequeuedJobKeepsStamps()
+    {
+        $fsQueuePath = TMP . DS . uniqid('queue');
+        QueueManager::setConfig('default', [
+            'url' => 'file:///' . $fsQueuePath,
+            'queue' => 'default',
+            'stampTypes' => ['TenantStamp' => \TestApp\Bus\TenantStamp::class],
+        ]);
+
+        /** @var \Cake\Queue\Model\Table\FailedJobsTable $failedJobsTable */
+        $failedJobsTable = $this->getTableLocator()->get('Cake/Queue.FailedJobs');
+        $failedJobsTable->deleteAll(['1=1']);
+
+        $failedJob = $failedJobsTable->newEntity([
+            'class' => LogToDebugJob::class,
+            'method' => 'execute',
+            'data' => ['example_key' => 'example_value'],
+            'metadata' => [
+                'tags' => ['finance'],
+                'stamps' => [
+                    ['type' => 'TenantStamp', 'v' => 1, 'tenant' => 'tenant:acme'],
+                ],
+            ],
+            'config' => 'default',
+            'priority' => null,
+            'queue' => 'default',
+            'exception' => 'boom',
+        ]);
+        $failedJobsTable->saveOrFail($failedJob);
+
+        $this->exec('queue requeue -f');
+
+        $this->assertOutputContains('Requeueing 1 jobs.');
+        $this->assertOutputContains('1 jobs requeued.');
+
+        $fsQueueFile = $fsQueuePath . DS . 'enqueue.app.default';
+        $this->assertFileExists($fsQueueFile);
+
+        $contents = (string)file_get_contents($fsQueueFile);
+        $this->assertStringContainsString('TenantStamp', $contents);
+        $this->assertStringContainsString('tenant:acme', $contents);
+        $this->assertStringContainsString('finance', $contents);
+
+        unlink($fsQueueFile);
+    }
 }

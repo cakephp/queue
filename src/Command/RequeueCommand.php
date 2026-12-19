@@ -21,8 +21,12 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\ORM\Locator\LocatorAwareTrait;
+use Cake\Queue\Bus\BusFactory;
+use Cake\Queue\Bus\NonSendableStampInterface;
+use Cake\Queue\Bus\StampInterface;
 use Cake\Queue\QueueManager;
 use Exception;
+use Throwable;
 
 class RequeueCommand extends Command
 {
@@ -131,6 +135,10 @@ class RequeueCommand extends Command
         foreach ($jobsToRequeue as $failedJob) {
             $io->verbose(sprintf('Requeueing FailedJob with ID %d.', $failedJob->id));
             try {
+                [$metadata, $stamps] = static::splitStampsFromMetadata(
+                    $failedJob->metadata ?? [],
+                    (string)$failedJob->config,
+                );
                 QueueManager::push(
                     [$failedJob->class, $failedJob->method],
                     $failedJob->data,
@@ -139,7 +147,8 @@ class RequeueCommand extends Command
                         'priority' => $failedJob->priority,
                         'queue' => $failedJob->queue,
                         'dtoClass' => $failedJob->dto_class ?? null,
-                        'metadata' => $failedJob->metadata ?? [],
+                        'metadata' => $metadata,
+                        'stamps' => $stamps,
                     ],
                 );
 
@@ -163,5 +172,65 @@ class RequeueCommand extends Command
         }
 
         return self::CODE_SUCCESS;
+    }
+
+    /**
+     * Split stored wire stamp rows out of failed-job metadata.
+     *
+     * Failed rows keep the whole transport `metadata`, stamps included. The
+     * reserved `metadata.stamps` key cannot go back through `push()` verbatim,
+     * so hydrate the rows into stamp objects for the `stamps` option and return
+     * the remaining metadata without the reserved key. Unknown types, corrupt
+     * rows and in-memory stamps are skipped, mirroring the consume parser.
+     *
+     * @param mixed $metadata Stored failed-job metadata.
+     * @param string $configName Queue config name used for the stamp registry.
+     * @return array{array<string, mixed>, list<\Cake\Queue\Bus\StampInterface>}
+     */
+    protected static function splitStampsFromMetadata(mixed $metadata, string $configName): array
+    {
+        if (!is_array($metadata)) {
+            return [[], []];
+        }
+
+        $rows = $metadata['stamps'] ?? [];
+        unset($metadata['stamps']);
+        if (!is_array($rows)) {
+            return [$metadata, []];
+        }
+
+        try {
+            $types = BusFactory::stampTypes($configName);
+        } catch (Exception) {
+            $types = [];
+        }
+
+        $stamps = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $type = $row['type'] ?? null;
+            if (!is_string($type)) {
+                continue;
+            }
+            $class = $types[$type] ?? null;
+            if ($class === null || !class_exists($class)) {
+                continue;
+            }
+            if (!is_subclass_of($class, StampInterface::class, true)) {
+                continue;
+            }
+            if (is_subclass_of($class, NonSendableStampInterface::class, true)) {
+                continue;
+            }
+            try {
+                $stamps[] = $class::fromArray($row);
+            } catch (Throwable) {
+                continue;
+            }
+        }
+
+        return [$metadata, $stamps];
     }
 }
