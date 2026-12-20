@@ -25,6 +25,7 @@ use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Enqueue\Null\NullConnectionFactory;
 use Enqueue\Null\NullMessage;
+use TestApp\Bus\TenantStamp;
 use TestApp\Dto\OrderDto;
 use TestApp\Job\DtoJob;
 use TestApp\Job\LogToDebugJob;
@@ -307,7 +308,7 @@ class RequeueCommandTest extends TestCase
         QueueManager::setConfig('default', [
             'url' => 'file:///' . $fsQueuePath,
             'queue' => 'default',
-            'stampTypes' => ['TenantStamp' => \TestApp\Bus\TenantStamp::class],
+            'stampTypes' => ['TenantStamp' => TenantStamp::class],
         ]);
 
         /** @var \Cake\Queue\Model\Table\FailedJobsTable $failedJobsTable */

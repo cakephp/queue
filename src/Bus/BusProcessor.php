@@ -96,7 +96,7 @@ final class BusProcessor implements InteropProcessor
      */
     public function process(QueueMessage $message, Context $context): string|object
     {
-        static::clearNoRequeueMarker($message);
+        self::clearNoRequeueMarker($message);
 
         $body = json_decode($message->getBody(), true);
         if (!is_array($body)) {
