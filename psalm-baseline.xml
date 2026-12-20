@@ -1,8 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <files psalm-version="7.45.2@50371b8af98feded6fade1a1be5d6f9e7f89db8c">
+  <file src="src/Bus/BusFactory.php">
+    <PossiblyUnusedParam>
+      <code><![CDATA[$configName]]></code>
+    </PossiblyUnusedParam>
+  </file>
+  <file src="src/Bus/Envelope.php">
+    <UnusedForeachValue>
+      <code><![CDATA[$list]]></code>
+    </UnusedForeachValue>
+  </file>
+  <file src="src/Job/JobExecutionTrait.php">
+    <InvalidOperand>
+      <code><![CDATA[microtime(true) * 1000]]></code>
+      <code><![CDATA[microtime(true) * 1000]]></code>
+      <code><![CDATA[microtime(true) * 1000]]></code>
+    </InvalidOperand>
+  </file>
   <file src="src/Job/JobInterface.php">
     <PossiblyUnusedReturnValue>
-      <code><![CDATA[string|null]]></code>
+      <code><![CDATA[?string]]></code>
     </PossiblyUnusedReturnValue>
   </file>
   <file src="src/Job/Message.php">
@@ -28,13 +45,6 @@
     <MoreSpecificImplementedParamType>
       <code><![CDATA[\Cake\Queue\Model\Entity\FailedJob newEmptyEntity()]]></code>
     </MoreSpecificImplementedParamType>
-  </file>
-  <file src="src/Queue/Processor.php">
-    <InvalidOperand>
-      <code><![CDATA[microtime(true) * 1000]]></code>
-      <code><![CDATA[microtime(true) * 1000]]></code>
-      <code><![CDATA[microtime(true) * 1000]]></code>
-    </InvalidOperand>
   </file>
   <file src="src/QueueManager.php">
     <InvalidOperand>
