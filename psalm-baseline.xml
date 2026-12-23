@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<files psalm-version="7.45.2@50371b8af98feded6fade1a1be5d6f9e7f89db8c">
+  <file src="src/Bus/BusFactory.php">
+    <PossiblyUnusedParam>
+      <code><![CDATA[$configName]]></code>
+    </PossiblyUnusedParam>
+  </file>
+  <file src="src/Bus/Envelope.php">
+    <UnusedForeachValue>
+      <code><![CDATA[$list]]></code>
+    </UnusedForeachValue>
+  </file>
+  <file src="src/Job/JobExecutionTrait.php">
+    <InvalidOperand>
+      <code><![CDATA[microtime(true) * 1000]]></code>
+      <code><![CDATA[microtime(true) * 1000]]></code>
+      <code><![CDATA[microtime(true) * 1000]]></code>
+    </InvalidOperand>
+  </file>
+  <file src="src/Job/JobInterface.php">
+    <PossiblyUnusedReturnValue>
+      <code><![CDATA[?string]]></code>
+    </PossiblyUnusedReturnValue>
+  </file>
+  <file src="src/Job/Message.php">
+    <PossiblyFalseArgument>
+      <code><![CDATA[json_encode($target)]]></code>
+    </PossiblyFalseArgument>
+  </file>
+  <file src="src/Job/SendMailJob.php">
+    <PossiblyUnusedReturnValue>
+      <code><![CDATA[?string]]></code>
+    </PossiblyUnusedReturnValue>
+  </file>
+  <file src="src/Model/Table/FailedJobsTable.php">
+    <ImplementedReturnTypeMismatch>
+      <code><![CDATA[\Cake\Queue\Model\Entity\FailedJob]]></code>
+      <code><![CDATA[\Cake\Queue\Model\Entity\FailedJob]]></code>
+      <code><![CDATA[\Cake\Queue\Model\Entity\FailedJob|false]]></code>
+      <code><![CDATA[iterable<\Cake\Queue\Model\Entity\FailedJob>]]></code>
+      <code><![CDATA[iterable<\Cake\Queue\Model\Entity\FailedJob>]]></code>
+      <code><![CDATA[iterable<\Cake\Queue\Model\Entity\FailedJob>|false]]></code>
+      <code><![CDATA[iterable<\Cake\Queue\Model\Entity\FailedJob>|false]]></code>
+    </ImplementedReturnTypeMismatch>
+    <MoreSpecificImplementedParamType>
+      <code><![CDATA[\Cake\Queue\Model\Entity\FailedJob newEmptyEntity()]]></code>
+    </MoreSpecificImplementedParamType>
+  </file>
+  <file src="src/QueueManager.php">
+    <InvalidOperand>
+      <code><![CDATA[$config['uniqueCache']]]></code>
+    </InvalidOperand>
+    <NullArgument>
+      <code><![CDATA[$class]]></code>
+    </NullArgument>
+  </file>
+  <file src="src/TestSuite/Transport/TestContext.php">
+    <MoreSpecificImplementedParamType>
+      <code><![CDATA[$headers]]></code>
+      <code><![CDATA[$properties]]></code>
+    </MoreSpecificImplementedParamType>
+    <ParamNameMismatch>
+      <code><![CDATA[$name]]></code>
+      <code><![CDATA[$name]]></code>
+    </ParamNameMismatch>
+  </file>
+  <file src="src/TestSuite/Transport/TestMessage.php">
+    <MoreSpecificImplementedParamType>
+      <code><![CDATA[$headers]]></code>
+      <code><![CDATA[$properties]]></code>
+    </MoreSpecificImplementedParamType>
+  </file>
+</files>
