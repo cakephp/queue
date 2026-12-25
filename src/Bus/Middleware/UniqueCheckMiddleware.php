@@ -18,6 +18,7 @@ namespace Cake\Queue\Bus\Middleware;
 
 use Cake\Cache\Cache;
 use Cake\Log\Log;
+use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Bus\BusMiddlewareInterface;
 use Cake\Queue\Bus\BusStackInterface;
 use Cake\Queue\Bus\Dispatch;
@@ -35,7 +36,9 @@ use RuntimeException;
  *
  * Owns the check-then-act block formerly inline in `QueueManager::push()`,
  * with identical semantics (including the check-then-act shape; hardening
- * the race is a separate follow-up). The unique identity is always the
+ * the race is a separate follow-up). Uniqueness resolves through
+ * `JobAttributeReader::isUnique()`: the `ShouldBeUnique` attribute wins over
+ * the legacy `$shouldBeUnique` static property. The unique identity is always the
  * `QueueManager::getUniqueId()` hash computed from the dispatch.
  *
  * Short-circuits the pipeline on duplicates: downstream middleware never
@@ -61,14 +64,14 @@ final class UniqueCheckMiddleware implements BusMiddlewareInterface
             throw new InvalidArgumentException(sprintf('Dispatch class `%s` does not exist.', $class));
         }
 
-        if (empty($class::$shouldBeUnique)) {
+        if (!JobAttributeReader::isUnique($class)) {
             return $stack->next()->handle($envelope, $stack);
         }
 
         $config = QueueManager::getConfig($dispatch->getConfigName()) ?? [];
         if (empty($config['uniqueCache'])) {
             throw new InvalidArgumentException(
-                $class . '::$shouldBeUnique is set to `true` but `uniqueCache` configuration is missing.',
+                $class . ' is marked as unique (`ShouldBeUnique` attribute or `$shouldBeUnique` property) but `uniqueCache` configuration is missing.',
             );
         }
 

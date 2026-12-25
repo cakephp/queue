@@ -381,6 +381,7 @@ final class Envelope
         } else {
             $data = $body['args'][0] ?? [];
         }
+
         if (!is_array($data)) {
             $data = [];
         }

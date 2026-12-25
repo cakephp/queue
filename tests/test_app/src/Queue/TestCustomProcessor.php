@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace TestApp\Queue;
 
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
 use Cake\Event\EventDispatcherTrait;
 use Cake\Queue\Job\JobExecutionTrait;
 use Cake\Queue\Job\Message;
@@ -32,7 +32,7 @@ class TestCustomProcessor implements InteropProcessor
      * Constructor
      *
      * @param \Psr\Log\LoggerInterface|null $logger Logger instance
-     * @param \Cake\Core\ContainerInterface|null $container DI container instance
+     * @param \Cake\Container\ContainerInterface|null $container DI container instance
      */
     public function __construct(?LoggerInterface $logger = null, ?ContainerInterface $container = null)
     {

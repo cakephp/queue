@@ -17,11 +17,10 @@ declare(strict_types=1);
 namespace Cake\Queue\Command;
 
 use Cake\Command\Command;
-use Cake\Console\Arguments;
-use Cake\Console\ConsoleIo;
+use Cake\Console\CommandFactoryInterface;
 use Cake\Console\ConsoleOptionParser;
+use Cake\Container\ContainerInterface;
 use Cake\Core\Configure;
-use Cake\Core\ContainerInterface;
 use Cake\Event\EventListenerInterface;
 use Cake\Log\Log;
 use Cake\Queue\Bus\BusFactory;
@@ -42,11 +41,14 @@ use Throwable;
 class WorkerCommand extends Command
 {
     /**
-     * @param \Cake\Core\ContainerInterface|null $container DI container instance
+     * @param \Cake\Console\CommandFactoryInterface|null $factory Command factory.
+     * @param \Cake\Container\ContainerInterface|null $container DI container instance
      */
     public function __construct(
+        ?CommandFactoryInterface $factory = null,
         protected readonly ?ContainerInterface $container = null,
     ) {
+        parent::__construct($factory);
     }
 
     /**
@@ -116,33 +118,31 @@ class WorkerCommand extends Command
      * The assembly lives in `BusFactory::consumeExtensions()`; this method
      * maps console options onto it so subclasses overriding it keep working.
      *
-     * @param \Cake\Console\Arguments $args Arguments
      * @param \Psr\Log\LoggerInterface $logger Logger instance.
      * @return \Enqueue\Consumption\ExtensionInterface
      */
-    protected function getQueueExtension(Arguments $args, LoggerInterface $logger): ExtensionInterface
+    protected function getQueueExtension(LoggerInterface $logger): ExtensionInterface
     {
         return BusFactory::consumeExtensions(
-            (string)$args->getOption('config'),
+            (string)$this->args->getOption('config'),
             $logger,
-            (int)$args->getOption('max-attempts') ?: null,
-            ($maxJobs = $args->getOption('max-jobs')) !== null ? (int)$maxJobs : null,
-            ($maxRuntime = $args->getOption('max-runtime')) !== null ? (int)$maxRuntime : null,
+            (int)$this->args->getOption('max-attempts') ?: null,
+            ($maxJobs = $this->args->getOption('max-jobs')) !== null ? (int)$maxJobs : null,
+            ($maxRuntime = $this->args->getOption('max-runtime')) !== null ? (int)$maxRuntime : null,
         );
     }
 
     /**
      * Creates and returns a LoggerInterface object
      *
-     * @param \Cake\Console\Arguments $args Arguments
      * @return \Psr\Log\LoggerInterface
      */
-    protected function getLogger(Arguments $args): LoggerInterface
+    protected function getLogger(): LoggerInterface
     {
-        $verbose = $args->getOption('verbose');
+        $verbose = $this->args->getOption('verbose');
         $quiet = in_array($verbose, ['', '0'], true) || $verbose === false || $verbose === null;
         if (!$quiet) {
-            return Log::engine((string)$args->getOption('logger')) ?? new NullLogger();
+            return Log::engine((string)$this->args->getOption('logger')) ?? new NullLogger();
         }
 
         return new NullLogger();
@@ -157,28 +157,26 @@ class WorkerCommand extends Command
      * with one, the configured class resolved from the container when
      * registered there, instantiated directly otherwise.
      *
-     * @param \Cake\Console\Arguments $args Arguments
-     * @param \Cake\Console\ConsoleIo $io ConsoleIo
      * @param \Psr\Log\LoggerInterface $logger Logger instance
      * @return \Interop\Queue\Processor
      */
-    protected function getProcessor(Arguments $args, ConsoleIo $io, LoggerInterface $logger): InteropProcessor
+    protected function getProcessor(LoggerInterface $logger): InteropProcessor
     {
-        $configKey = (string)$args->getOption('config');
+        $configKey = (string)$this->args->getOption('config');
         $config = QueueManager::getConfig($configKey) ?? [];
 
         $processorClass = $config['processor'] ?? null;
         if ($processorClass === null) {
             $bus = BusFactory::consumeBus($configKey, [
                 'logger' => $logger,
-                'listener' => $this->getListener($args, $io),
+                'listener' => $this->getListener(),
             ]);
 
             return new BusProcessor($bus, $this->container, $configKey, BusFactory::stampTypes($configKey), $logger);
         }
 
         if (!is_string($processorClass) || !class_exists($processorClass)) {
-            $io->error(sprintf(
+            $this->io->error(sprintf(
                 'Processor class %s not found',
                 is_string($processorClass) ? $processorClass : get_debug_type($processorClass),
             ));
@@ -186,15 +184,17 @@ class WorkerCommand extends Command
         }
 
         if (!is_subclass_of($processorClass, InteropProcessor::class)) {
-            $io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
+            $this->io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
             $this->abort();
         }
 
-        if ($this->container instanceof ContainerInterface && $this->container->has($processorClass)) {
+        // `hasDefinition()`, not `has()`: on CakePHP 6 `has()` also matches
+        // autowirable unregistered classes, which would lose the worker logger.
+        if ($this->container instanceof ContainerInterface && $this->container->hasDefinition($processorClass)) {
             try {
                 $processor = $this->container->get($processorClass);
             } catch (Throwable $processorError) {
-                $io->error(sprintf(
+                $this->io->error(sprintf(
                     'Processor class %s could not be resolved: %s',
                     $processorClass,
                     $processorError->getMessage(),
@@ -203,7 +203,7 @@ class WorkerCommand extends Command
             }
 
             if (!$processor instanceof InteropProcessor) {
-                $io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
+                $this->io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
                 $this->abort();
             }
 
@@ -213,7 +213,7 @@ class WorkerCommand extends Command
         $reflection = new ReflectionClass($processorClass);
         $constructor = $reflection->getConstructor();
         if (!$reflection->isInstantiable() || ($constructor instanceof ReflectionMethod && !$constructor->isPublic())) {
-            $io->error(sprintf(
+            $this->io->error(sprintf(
                 'Processor class %s could not be resolved: register it in the container.',
                 $processorClass,
             ));
@@ -223,7 +223,7 @@ class WorkerCommand extends Command
         try {
             return $this->newProcessorInstance($processorClass, $logger);
         } catch (Throwable $throwable) {
-            $io->error(sprintf(
+            $this->io->error(sprintf(
                 'Processor class %s could not be resolved: %s',
                 $processorClass,
                 $throwable->getMessage(),
@@ -257,13 +257,10 @@ class WorkerCommand extends Command
      * built: a prebuilt instance is used as is, a class name is taken from
      * the container when registered there and instantiated directly
      * otherwise. Returns null when no listener is configured.
-     *
-     * @param \Cake\Console\Arguments $args Arguments
-     * @param \Cake\Console\ConsoleIo $io ConsoleIo
      */
-    protected function getListener(Arguments $args, ConsoleIo $io): ?EventListenerInterface
+    protected function getListener(): ?EventListenerInterface
     {
-        $config = (string)$args->getOption('config');
+        $config = (string)$this->args->getOption('config');
         if (!Configure::check(sprintf('Queue.%s.listener', $config))) {
             return null;
         }
@@ -275,7 +272,7 @@ class WorkerCommand extends Command
 
         $listenerClass = $listener;
         if (!is_string($listenerClass) || !class_exists($listenerClass)) {
-            $io->error(sprintf(
+            $this->io->error(sprintf(
                 'Listener class %s not found',
                 is_string($listenerClass) ? $listenerClass : get_debug_type($listenerClass),
             ));
@@ -283,7 +280,7 @@ class WorkerCommand extends Command
         }
 
         if (!is_subclass_of($listenerClass, EventListenerInterface::class)) {
-            $io->error(sprintf(
+            $this->io->error(sprintf(
                 'Listener class %s must implement Cake\Event\EventListenerInterface',
                 $listenerClass,
             ));
@@ -291,11 +288,11 @@ class WorkerCommand extends Command
         }
 
         $container = $this->container;
-        if ($container instanceof ContainerInterface && $container->has($listenerClass)) {
+        if ($container instanceof ContainerInterface && $container->hasDefinition($listenerClass)) {
             try {
                 $listener = $container->get($listenerClass);
             } catch (Throwable $listenerError) {
-                $io->error(sprintf(
+                $this->io->error(sprintf(
                     'Listener class %s could not be resolved: %s',
                     $listenerClass,
                     $listenerError->getMessage(),
@@ -304,7 +301,7 @@ class WorkerCommand extends Command
             }
         } else {
             if (!BusFactory::canInstantiateWithoutArguments($listenerClass)) {
-                $io->error(sprintf(
+                $this->io->error(sprintf(
                     'Listener class %s could not be resolved: register it in the container.',
                     $listenerClass,
                 ));
@@ -315,7 +312,7 @@ class WorkerCommand extends Command
         }
 
         if (!$listener instanceof EventListenerInterface) {
-            $io->error(sprintf(
+            $this->io->error(sprintf(
                 'Listener class %s must implement Cake\Event\EventListenerInterface',
                 $listenerClass,
             ));
@@ -326,24 +323,22 @@ class WorkerCommand extends Command
     }
 
     /**
-     * @param \Cake\Console\Arguments $args Arguments
-     * @param \Cake\Console\ConsoleIo $io ConsoleIo
      * @return int
      */
-    public function execute(Arguments $args, ConsoleIo $io): int
+    public function execute(): int
     {
-        $config = (string)$args->getOption('config');
+        $config = (string)$this->args->getOption('config');
         if (!Configure::check(sprintf('Queue.%s', $config))) {
-            $io->error(sprintf('Configuration key "%s" was not found', $config));
+            $this->io->error(sprintf('Configuration key "%s" was not found', $config));
             $this->abort();
         }
 
-        $logger = $this->getLogger($args);
-        $processor = $this->getProcessor($args, $io, $logger);
+        $logger = $this->getLogger();
+        $processor = $this->getProcessor($logger);
         try {
-            $extension = $this->getQueueExtension($args, $logger);
+            $extension = $this->getQueueExtension($logger);
         } catch (InvalidArgumentException $invalidArgumentException) {
-            $io->error($invalidArgumentException->getMessage());
+            $this->io->error($invalidArgumentException->getMessage());
             $this->abort();
         }
 
@@ -351,16 +346,16 @@ class WorkerCommand extends Command
             $bus = BusFactory::consumeBus($config, [
                 'logger' => $logger,
                 'processor' => $processor,
-                'listener' => $this->getListener($args, $io),
+                'listener' => $this->getListener(),
             ]);
             $processor = new BusProcessor($bus, $this->container, $config, BusFactory::stampTypes($config), $logger);
         }
 
         $client = QueueManager::engine($config, $this->container);
-        $queue = $args->getOption('queue')
-            ? (string)$args->getOption('queue')
+        $queue = $this->args->getOption('queue')
+            ? (string)$this->args->getOption('queue')
             : Configure::read(sprintf('Queue.%s.queue', $config), 'default');
-        $processorName = $args->getOption('processor') ? (string)$args->getOption('processor') : 'default';
+        $processorName = $this->args->getOption('processor') ? (string)$this->args->getOption('processor') : 'default';
 
         $client->bindTopic(
             $queue,

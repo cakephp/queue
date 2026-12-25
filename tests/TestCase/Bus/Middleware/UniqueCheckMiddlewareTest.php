@@ -184,7 +184,7 @@ class UniqueCheckMiddlewareTest extends TestCase
         $bus = new MessageBus([new UniqueCheckMiddleware()]);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('::$shouldBeUnique is set to `true` but `uniqueCache` configuration is missing.');
+        $this->expectExceptionMessage('is marked as unique (`ShouldBeUnique` attribute or `$shouldBeUnique` property) but `uniqueCache` configuration is missing.');
 
         $bus->handle(new Envelope($this->dispatch(UniqueJob::class, 'no-cache')));
     }

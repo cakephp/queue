@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace TestApp\Job;
 
+use Cake\Queue\Attribute\ShouldBeUnique;
 use Cake\Queue\Job\JobInterface;
 use Cake\Queue\Job\Message;
 use Interop\Queue\Processor;
@@ -10,15 +11,9 @@ use Interop\Queue\Processor;
 /**
  * Upload job
  */
+#[ShouldBeUnique]
 class UploadJob implements JobInterface
 {
-    /**
-     * Whether there should be only one instance of a job on the queue at a time. (optional property)
-     *
-     * @var bool
-     */
-    public static $shouldBeUnique = true;
-
     /**
      * Executes logic for UploadJob
      *

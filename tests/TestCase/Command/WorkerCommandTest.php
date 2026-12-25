@@ -18,11 +18,12 @@ declare(strict_types=1);
 namespace Cake\Queue\Test\TestCase\Command;
 
 use Cake\Console\Arguments;
+use Cake\Console\BaseCommand;
 use Cake\Console\ConsoleIo;
 use Cake\Console\Exception\StopException;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
+use Cake\Container\ContainerInterface;
 use Cake\Core\Configure;
-use Cake\Core\ContainerInterface;
 use Cake\Event\EventListenerInterface;
 use Cake\Log\Log;
 use Cake\Queue\Bus\BusProcessor;
@@ -35,6 +36,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Psr\Log\NullLogger;
 use ReflectionMethod;
+use ReflectionProperty;
 use RuntimeException;
 use stdClass;
 use TestApp\Bus\RecordingListener;
@@ -503,10 +505,10 @@ class WorkerCommandTest extends TestCase
 
         $listener = new RecordingListener();
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[RecordingListener::class, true]]);
+        $container->method('hasDefinition')->willReturnMap([[RecordingListener::class, true]]);
         $container->method('get')->willReturnMap([[RecordingListener::class, $listener]]);
 
-        $resolved = $this->resolveListener(new WorkerCommand($container));
+        $resolved = $this->resolveListener(new WorkerCommand(null, $container));
 
         $this->assertSame($listener, $resolved);
     }
@@ -534,7 +536,7 @@ class WorkerCommandTest extends TestCase
         ]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[RecordingListener::class, true]]);
+        $container->method('hasDefinition')->willReturnMap([[RecordingListener::class, true]]);
         $container->method('get')->willReturnMap([[RecordingListener::class, new stdClass()]]);
 
         $io = $this->createMock(ConsoleIo::class);
@@ -544,7 +546,7 @@ class WorkerCommandTest extends TestCase
 
         $this->expectException(StopException::class);
 
-        $this->resolveListener(new WorkerCommand($container), $io);
+        $this->resolveListener(new WorkerCommand(null, $container), $io);
     }
 
     public function testListenerContainerFailureAbortsCleanly(): void
@@ -554,7 +556,7 @@ class WorkerCommandTest extends TestCase
         ]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[RecordingListener::class, true]]);
+        $container->method('hasDefinition')->willReturnMap([[RecordingListener::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
 
         $io = $this->createMock(ConsoleIo::class);
@@ -564,7 +566,7 @@ class WorkerCommandTest extends TestCase
 
         $this->expectException(StopException::class);
 
-        $this->resolveListener(new WorkerCommand($container), $io);
+        $this->resolveListener(new WorkerCommand(null, $container), $io);
     }
 
     public function testListenerInstanceIsUsedAsIs(): void
@@ -581,12 +583,14 @@ class WorkerCommandTest extends TestCase
 
     protected function resolveListener(WorkerCommand $command, ?ConsoleIo $io = null): ?EventListenerInterface
     {
-        $args = new Arguments([], ['config' => 'default'], []);
         $io ??= $this->createStub(ConsoleIo::class);
+        $command->setIo($io);
+        (new ReflectionProperty(BaseCommand::class, 'args'))
+            ->setValue($command, new Arguments([], ['config' => 'default'], []));
 
         $method = new ReflectionMethod(WorkerCommand::class, 'getListener');
 
-        return $method->invoke($command, $args, $io);
+        return $method->invoke($command);
     }
 
     public function testListenerClassMustImplementListenerInterface(): void
@@ -611,10 +615,10 @@ class WorkerCommandTest extends TestCase
 
         $processor = new TestCustomProcessor();
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[TestCustomProcessor::class, true]]);
+        $container->method('hasDefinition')->willReturnMap([[TestCustomProcessor::class, true]]);
         $container->method('get')->willReturnMap([[TestCustomProcessor::class, $processor]]);
 
-        $resolved = $this->resolveProcessor(new WorkerCommand($container), 'proc-container');
+        $resolved = $this->resolveProcessor(new WorkerCommand(null, $container), 'proc-container');
 
         $this->assertSame($processor, $resolved);
     }
@@ -624,7 +628,7 @@ class WorkerCommandTest extends TestCase
         QueueManager::setConfig('proc-container', ['url' => 'null:', 'processor' => TestCustomProcessor::class]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[TestCustomProcessor::class, true]]);
+        $container->method('hasDefinition')->willReturnMap([[TestCustomProcessor::class, true]]);
         $container->method('get')->willReturnMap([[TestCustomProcessor::class, new stdClass()]]);
 
         $io = $this->createMock(ConsoleIo::class);
@@ -634,7 +638,7 @@ class WorkerCommandTest extends TestCase
 
         $this->expectException(StopException::class);
 
-        $this->resolveProcessor(new WorkerCommand($container), 'proc-container', $io);
+        $this->resolveProcessor(new WorkerCommand(null, $container), 'proc-container', $io);
     }
 
     public function testProcessorContainerFailureAbortsCleanly(): void
@@ -642,7 +646,7 @@ class WorkerCommandTest extends TestCase
         QueueManager::setConfig('proc-container', ['url' => 'null:', 'processor' => TestCustomProcessor::class]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[TestCustomProcessor::class, true]]);
+        $container->method('hasDefinition')->willReturnMap([[TestCustomProcessor::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
 
         $io = $this->createMock(ConsoleIo::class);
@@ -652,7 +656,7 @@ class WorkerCommandTest extends TestCase
 
         $this->expectException(StopException::class);
 
-        $this->resolveProcessor(new WorkerCommand($container), 'proc-container', $io);
+        $this->resolveProcessor(new WorkerCommand(null, $container), 'proc-container', $io);
     }
 
     protected function resolveProcessor(
@@ -660,12 +664,14 @@ class WorkerCommandTest extends TestCase
         string $config = 'default',
         ?ConsoleIo $io = null,
     ): InteropProcessor {
-        $args = new Arguments([], ['config' => $config], []);
         $io ??= $this->createStub(ConsoleIo::class);
+        $command->setIo($io);
+        (new ReflectionProperty(BaseCommand::class, 'args'))
+            ->setValue($command, new Arguments([], ['config' => $config], []));
 
         $method = new ReflectionMethod(WorkerCommand::class, 'getProcessor');
 
-        return $method->invoke($command, $args, $io, new NullLogger());
+        return $method->invoke($command, new NullLogger());
     }
 
     public function testDefaultProcessorIsBusProcessor(): void
@@ -673,12 +679,14 @@ class WorkerCommandTest extends TestCase
         Configure::write('Queue', ['default' => ['queue' => 'default', 'url' => 'null:']]);
         QueueManager::setConfig('default-bus', ['url' => 'null:']);
 
-        $args = new Arguments([], ['config' => 'default-bus'], []);
-        $io = $this->createStub(ConsoleIo::class);
+        $command = new WorkerCommand();
+        $command->setIo($this->createStub(ConsoleIo::class));
+        (new ReflectionProperty(BaseCommand::class, 'args'))
+            ->setValue($command, new Arguments([], ['config' => 'default-bus'], []));
 
         $method = new ReflectionMethod(WorkerCommand::class, 'getProcessor');
 
-        $processor = $method->invoke(new WorkerCommand(), $args, $io, new NullLogger());
+        $processor = $method->invoke($command, new NullLogger());
 
         $this->assertInstanceOf(BusProcessor::class, $processor);
     }

@@ -17,7 +17,8 @@ declare(strict_types=1);
 namespace Cake\Queue\Job;
 
 use ArrayAccess;
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
+use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Dto\DtoManager;
 use Cake\Utility\Hash;
 use Closure;
@@ -50,7 +51,7 @@ class Message implements JsonSerializable
      *
      * @param \Interop\Queue\Message $originalMessage Queue message.
      * @param \Interop\Queue\Context $context Context.
-     * @param \Cake\Core\ContainerInterface|null $container DI container instance
+     * @param \Cake\Container\ContainerInterface|null $container DI container instance
      */
     public function __construct(
         protected readonly QueueMessage $originalMessage,
@@ -131,7 +132,16 @@ class Message implements JsonSerializable
             $object = new $target[0]();
         }
 
-        $this->callable = Closure::fromCallable([$object, $target[1]]);
+        $callable = [$object, $target[1]];
+        if (!is_callable($callable)) {
+            throw new RuntimeException(sprintf(
+                'Message callable `%s::%s` is not callable.',
+                $target[0],
+                $target[1],
+            ));
+        }
+
+        $this->callable = Closure::fromCallable($callable);
 
         return $this->callable;
     }
@@ -249,6 +259,9 @@ class Message implements JsonSerializable
 
     /**
      * The maximum number of attempts allowed by the job.
+     *
+     * Resolves the `MaxAttempts` attribute first, then the static `$maxAttempts`
+     * property for backwards compatibility.
      */
     public function getMaxAttempts(): ?int
     {
@@ -256,7 +269,7 @@ class Message implements JsonSerializable
 
         $class = $target[0];
 
-        return $class::$maxAttempts ?? null;
+        return JobAttributeReader::getMaxAttempts($class);
     }
 
     /**
