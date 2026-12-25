@@ -6,6 +6,10 @@ both sides of the transport (dispatch and consume). Application code does not
 change. `QueueManager::push()` and the `queue worker` command keep working as
 before. The bus adds one extension point: **per-queue middleware**, which can
 both enrich the envelope and alter the dispatch itself (routing, delay, priority).
+`BusFactory::dispatchBus()` is an internal entry point used by
+`QueueManager::push()`: dispatching through it directly skips job attribute
+resolution for config, queue, delay, expires, and priority (see
+[Job Attributes](/job-attributes)).
 
 ## Dispatch middleware
 

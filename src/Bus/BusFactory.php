@@ -115,6 +115,9 @@ class BusFactory
      * class names and factory closures resolve to new instances: prebuilt
      * middleware instances are reused as is, so keep them stateless.
      *
+     * @internal Dispatch through `QueueManager::push()`: this entry point is
+     *  used by the queue manager and skips job attribute resolution for
+     *  config, queue, delay, expires, and priority.
      * @param string $configName Queue config name.
      * @return \Cake\Queue\Bus\MessageBus
      */
