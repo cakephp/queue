@@ -31,7 +31,9 @@ use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Enqueue\Null\NullConnectionFactory;
 use Enqueue\Null\NullMessage;
+use TestApp\Job\AttributeChildAttributeMixedJob;
 use TestApp\Job\AttributeChildJob;
+use TestApp\Job\AttributeChildStaticMixedJob;
 use TestApp\Job\AttributeFullJob;
 use TestApp\Job\AttributeOptOutUniqueJob;
 use TestApp\Job\AttributeParentJob;
@@ -123,6 +125,17 @@ class JobAttributeTest extends TestCase
         $this->assertNull(JobAttributeReader::getPriority(LogToDebugJob::class));
     }
 
+    public function testReaderToleratesUnknownClass(): void
+    {
+        $this->assertNull(JobAttributeReader::getQueue('NoSuchJobClass'));
+        $this->assertNull(JobAttributeReader::getConfig('NoSuchJobClass'));
+        $this->assertNull(JobAttributeReader::getDelay('NoSuchJobClass'));
+        $this->assertNull(JobAttributeReader::getExpires('NoSuchJobClass'));
+        $this->assertNull(JobAttributeReader::getPriority('NoSuchJobClass'));
+        $this->assertNull(JobAttributeReader::getMaxAttempts('NoSuchJobClass'));
+        $this->assertFalse(JobAttributeReader::isUnique('NoSuchJobClass'));
+    }
+
     public function testReaderResolvesFullJob(): void
     {
         $this->assertSame('attribute-queue', JobAttributeReader::getQueue(AttributeFullJob::class));
@@ -166,6 +179,18 @@ class JobAttributeTest extends TestCase
     {
         $this->assertTrue((bool)AttributeOptOutUniqueJob::$shouldBeUnique);
         $this->assertFalse(JobAttributeReader::isUnique(AttributeOptOutUniqueJob::class));
+    }
+
+    public function testChildStaticWinsOverParentAttribute(): void
+    {
+        $this->assertSame(3, JobAttributeReader::getMaxAttempts(AttributeChildStaticMixedJob::class));
+        $this->assertFalse(JobAttributeReader::isUnique(AttributeChildStaticMixedJob::class));
+    }
+
+    public function testChildAttributeWinsOverParentStatic(): void
+    {
+        $this->assertSame(9, JobAttributeReader::getMaxAttempts(AttributeChildAttributeMixedJob::class));
+        $this->assertFalse(JobAttributeReader::isUnique(AttributeChildAttributeMixedJob::class));
     }
 
     public function testAttributeInheritedFromParent(): void

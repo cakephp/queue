@@ -321,7 +321,8 @@ class QueueManager
      *      then queue `config` array or string 'default' if empty.
      * Job classes may declare additive defaults via `Cake\Queue\Attribute\*`
      * attributes. Explicit `$options` values always win over attributes, and
-     * attributes win over static properties (`$maxAttempts`, `$shouldBeUnique`).
+     * the nearest declaration in the class hierarchy wins, and at the same
+     * level attributes win over static properties (`$maxAttempts`, `$shouldBeUnique`).
      * @return \Cake\Queue\Bus\DispatchResult Dispatch outcome: transport message
      *   identity (null when the transport assigns none) and whether the dispatch
      *   was skipped as a duplicate unique job.

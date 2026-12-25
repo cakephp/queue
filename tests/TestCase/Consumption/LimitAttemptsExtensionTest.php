@@ -18,6 +18,7 @@ use Enqueue\Consumption\ChainExtension;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\BeforeClass;
 use Psr\Log\NullLogger;
+use TestApp\Job\AttributeMaxAttemptsJob;
 use TestApp\Job\MaxAttemptsIsThreeJob;
 use TestApp\Job\RequeueJob;
 
@@ -71,6 +72,18 @@ class LimitAttemptsExtensionTest extends TestCase
         $consume();
 
         $this->assertDebugLogContainsExactly('MaxAttemptsIsThreeJob is requeueing', 3);
+    }
+
+    public function testMessageShouldBeRequeuedUntilAttributeMaxAttemptsIsReached()
+    {
+        $consume = $this->setupQueue();
+
+        QueueManager::push(AttributeMaxAttemptsJob::class, []);
+
+        $consume();
+
+        $this->assertDebugLogContainsExactly('AttributeMaxAttemptsJob is requeueing', 3);
+        $this->assertEventFired('Consumption.LimitAttemptsExtension.failed');
     }
 
     public function testMessageShouldBeRequeuedIfGlobalMaxAttemptsIsNotSet()
