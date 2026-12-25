@@ -298,14 +298,15 @@ class BusFactory
             }
 
             if (is_string($middleware)) {
-                if ($container instanceof ContainerInterface && $container->has($middleware)) {
+                $middlewareClass = $middleware;
+                if ($container instanceof ContainerInterface && $container->has($middlewareClass)) {
                     try {
-                        $middleware = $container->get($middleware);
+                        $middleware = $container->get($middlewareClass);
                     } catch (Throwable $containerError) {
                         throw new InvalidArgumentException(
                             sprintf(
                                 'Bus middleware `%s` could not be resolved: %s',
-                                $middleware,
+                                $middlewareClass,
                                 $containerError->getMessage(),
                             ),
                             (int)$containerError->getCode(),
@@ -313,14 +314,14 @@ class BusFactory
                         );
                     }
                 } else {
-                    if (!class_exists($middleware)) {
+                    if (!class_exists($middlewareClass)) {
                         throw new InvalidArgumentException(sprintf(
                             'Bus middleware `%s` could not be resolved.',
-                            $middleware,
+                            $middlewareClass,
                         ));
                     }
 
-                    $middleware = static::resolveMiddleware($middleware, $container);
+                    $middleware = static::resolveMiddleware($middlewareClass, $container);
                 }
             }
 
