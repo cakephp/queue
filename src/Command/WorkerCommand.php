@@ -186,7 +186,7 @@ class WorkerCommand extends Command
         }
 
         if (!is_subclass_of($processorClass, InteropProcessor::class)) {
-            $io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
+            $io->error(sprintf('Processor class %s must implement %s', $processorClass, InteropProcessor::class));
             $this->abort();
         }
 
@@ -203,7 +203,7 @@ class WorkerCommand extends Command
             }
 
             if (!$processor instanceof InteropProcessor) {
-                $io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
+                $io->error(sprintf('Processor class %s must implement %s', $processorClass, InteropProcessor::class));
                 $this->abort();
             }
 
@@ -284,8 +284,9 @@ class WorkerCommand extends Command
 
         if (!is_subclass_of($listenerClass, EventListenerInterface::class)) {
             $io->error(sprintf(
-                'Listener class %s must implement Cake\Event\EventListenerInterface',
+                'Listener class %s must implement %s',
                 $listenerClass,
+                EventListenerInterface::class,
             ));
             $this->abort();
         }
@@ -316,8 +317,9 @@ class WorkerCommand extends Command
 
         if (!$listener instanceof EventListenerInterface) {
             $io->error(sprintf(
-                'Listener class %s must implement Cake\Event\EventListenerInterface',
+                'Listener class %s must implement %s',
                 $listenerClass,
+                EventListenerInterface::class,
             ));
             $this->abort();
         }
