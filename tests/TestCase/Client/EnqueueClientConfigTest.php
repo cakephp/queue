@@ -146,6 +146,31 @@ class EnqueueClientConfigTest extends TestCase
         $this->assertTrue($normalized['extensions']['reply_extension']);
     }
 
+    public function testNormalizeExtensionsTimeoutDefaultsToDisabled(): void
+    {
+        $defaults = EnqueueClientConfig::normalize('null:');
+        $this->assertFalse($defaults['extensions']['timeout_extension']);
+        $this->assertNull($defaults['extensions']['timeout']);
+
+        $normalized = EnqueueClientConfig::normalize([
+            'transport' => 'null:',
+            'extensions' => ['timeout_extension' => true, 'timeout' => 30],
+        ]);
+        $this->assertTrue($normalized['extensions']['timeout_extension']);
+        $this->assertSame(30, $normalized['extensions']['timeout']);
+    }
+
+    public function testNormalizeExtensionsRejectsNonPositiveTimeout(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('`timeout` must be a positive integer');
+
+        EnqueueClientConfig::normalize([
+            'transport' => 'null:',
+            'extensions' => ['timeout' => 0],
+        ]);
+    }
+
     public function testNormalizeExtensionsRejectsUnrecognizedValue(): void
     {
         $this->expectException(InvalidArgumentException::class);

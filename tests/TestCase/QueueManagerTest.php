@@ -386,6 +386,50 @@ class QueueManagerTest extends TestCase
         ]);
     }
 
+    public function testPushTimeoutOptionsRecordStamps()
+    {
+        QueueManager::setConfig('test', [
+            'url' => $this->getFsQueueUrl(),
+            'queue' => 'test',
+        ]);
+
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'timeout' => 5,
+            'rejectOnTimeout' => true,
+        ]);
+
+        $file = $this->fsQueuePath . DS . 'enqueue.app.test';
+        $this->assertFileExists($file);
+        $contents = (string)file_get_contents($file);
+        $this->assertStringContainsString('TimeoutStamp', $contents);
+        $this->assertStringContainsString('RejectOnTimeoutStamp', $contents);
+    }
+
+    public function testPushRejectsInvalidTimeoutOption()
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('`timeout` option must be a positive integer');
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'timeout' => 0,
+        ]);
+    }
+
+    public function testPushRejectsNonBoolRejectOnTimeoutOption()
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('`rejectOnTimeout` option must be a boolean');
+        QueueManager::push(LogToDebugJob::class, [], [
+            'config' => 'test',
+            'rejectOnTimeout' => 'yes',
+        ]);
+    }
+
     /**
      * A short-circuiting dispatch middleware is a pipeline misconfiguration,
      * not a duplicate: `push()` must fail loudly instead of resolving to a

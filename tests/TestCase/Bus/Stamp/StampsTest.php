@@ -20,8 +20,10 @@ namespace Cake\Queue\Test\TestCase\Bus\Stamp;
 use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
 use Cake\Queue\Bus\Stamp\SentStamp;
 use Cake\Queue\Bus\Stamp\SkippedAsDuplicateStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Bus\StampInterface;
 use Cake\TestSuite\TestCase;
 use Enqueue\Consumption\Result;
@@ -64,6 +66,18 @@ class StampsTest extends TestCase
             'max attempts' => [
                 new MaxAttemptsStamp(3),
                 ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 3],
+            ],
+            'timeout' => [
+                new TimeoutStamp(5),
+                ['type' => 'TimeoutStamp', 'v' => 1, 'seconds' => 5],
+            ],
+            'fail on timeout' => [
+                new RejectOnTimeoutStamp(),
+                ['type' => 'RejectOnTimeoutStamp', 'v' => 1, 'rejectOnTimeout' => true],
+            ],
+            'fail on timeout false' => [
+                new RejectOnTimeoutStamp(false),
+                ['type' => 'RejectOnTimeoutStamp', 'v' => 1, 'rejectOnTimeout' => false],
             ],
         ];
     }
@@ -134,6 +148,15 @@ class StampsTest extends TestCase
         new MaxAttemptsStamp($maxAttempts);
     }
 
+    #[DataProvider('nonPositiveMaxAttemptsProvider')]
+    public function testTimeoutStampConstructRejectsNonPositive(int $seconds): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('positive integer `seconds`');
+
+        new TimeoutStamp($seconds);
+    }
+
     public function testHandledStampDegradesObjects(): void
     {
         $stamp = new HandledStamp(Result::requeue('nope'));
@@ -163,6 +186,13 @@ class StampsTest extends TestCase
             'max attempts negative' => [MaxAttemptsStamp::class, ['maxAttempts' => -1]],
             'max attempts non-integer' => [MaxAttemptsStamp::class, ['maxAttempts' => '3']],
             'max attempts float' => [MaxAttemptsStamp::class, ['maxAttempts' => 3.0]],
+            'timeout missing' => [TimeoutStamp::class, []],
+            'timeout zero' => [TimeoutStamp::class, ['seconds' => 0]],
+            'timeout negative' => [TimeoutStamp::class, ['seconds' => -5]],
+            'timeout non-integer' => [TimeoutStamp::class, ['seconds' => '5']],
+            'timeout float' => [TimeoutStamp::class, ['seconds' => 5.0]],
+            'fail on timeout missing' => [RejectOnTimeoutStamp::class, []],
+            'fail on timeout non-boolean' => [RejectOnTimeoutStamp::class, ['rejectOnTimeout' => 1]],
         ];
     }
 

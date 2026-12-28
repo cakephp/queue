@@ -103,6 +103,11 @@ class WorkerCommand extends Command
             'default' => null,
             'short' => 'a',
         ]);
+        $parser->addOption('job-timeout', [
+            'help' => 'Maximum number of seconds a job may run. Disabled when not set.'
+                . ' A per-message TimeoutStamp and timeout defined on a job will override this value.',
+            'default' => null,
+        ]);
         $parser->setDescription(
             'Runs a queue worker that consumes from the named queue.',
         );
@@ -128,6 +133,7 @@ class WorkerCommand extends Command
             (int)$args->getOption('max-attempts') ?: null,
             ($maxJobs = $args->getOption('max-jobs')) !== null ? (int)$maxJobs : null,
             ($maxRuntime = $args->getOption('max-runtime')) !== null ? (int)$maxRuntime : null,
+            ($timeout = $args->getOption('job-timeout')) !== null ? (int)$timeout : null,
         );
     }
 

@@ -34,6 +34,7 @@ class FailedJobsListener implements EventListenerInterface
     {
         return [
             'Consumption.LimitAttemptsExtension.failed' => 'storeFailedJob',
+            'Consumption.TimeoutExtension.failed' => 'storeFailedJob',
         ];
     }
 

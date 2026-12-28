@@ -17,6 +17,8 @@ declare(strict_types=1);
 namespace Cake\Queue\Test\TestCase\Job;
 
 use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Job\Message;
 use Cake\TestSuite\TestCase;
 use Closure;
@@ -28,6 +30,8 @@ use RuntimeException;
 use TestApp\Dto\OrderDto;
 use TestApp\Dto\OrderItemDto;
 use TestApp\Dto\UserDto;
+use TestApp\Job\SleepJob;
+use TestApp\Job\StaticTimeoutJob;
 use TestApp\WelcomeMailer;
 
 class MessageTest extends TestCase
@@ -371,6 +375,87 @@ class MessageTest extends TestCase
         ]);
 
         $this->assertSame(9, $message->getMaxAttempts());
+    }
+
+    /**
+     * Test that a stamped timeout overrides the job static property.
+     *
+     * @return void
+     */
+    public function testGetTimeoutStampOverridesJobStatic()
+    {
+        // StaticTimeoutJob declares `public static $timeout = 1`.
+        $stamped = $this->makeMessage([
+            'class' => [StaticTimeoutJob::class, 'execute'],
+            'data' => [],
+            'metadata' => [
+                'stamps' => [(new TimeoutStamp(7))->toArray()],
+            ],
+        ]);
+        $this->assertSame(7, $stamped->getTimeout());
+
+        $plain = $this->makeMessage([
+            'class' => [StaticTimeoutJob::class, 'execute'],
+            'data' => [],
+        ]);
+        $this->assertSame(1, $plain->getTimeout());
+
+        $corrupt = $this->makeMessage([
+            'class' => [StaticTimeoutJob::class, 'execute'],
+            'data' => [],
+            'metadata' => [
+                'stamps' => [
+                    ['type' => 'TimeoutStamp', 'v' => 1, 'seconds' => 0],
+                    ['type' => 'TimeoutStamp', 'v' => 1, 'seconds' => 'seven'],
+                ],
+            ],
+        ]);
+        $this->assertSame(1, $corrupt->getTimeout());
+
+        $none = $this->makeMessage([
+            'class' => [SleepJob::class, 'execute'],
+            'data' => [],
+        ]);
+        $this->assertNull($none->getTimeout());
+    }
+
+    /**
+     * Test that a stamped rejectOnTimeout decision overrides the job static property.
+     *
+     * @return void
+     */
+    public function testGetRejectOnTimeoutStampOverridesJobStatic()
+    {
+        // StaticTimeoutJob declares `public static $rejectOnTimeout = true`.
+        $stamped = $this->makeMessage([
+            'class' => [StaticTimeoutJob::class, 'execute'],
+            'data' => [],
+            'metadata' => [
+                'stamps' => [(new RejectOnTimeoutStamp(false))->toArray()],
+            ],
+        ]);
+        $this->assertFalse($stamped->getRejectOnTimeout());
+
+        $plain = $this->makeMessage([
+            'class' => [StaticTimeoutJob::class, 'execute'],
+            'data' => [],
+        ]);
+        $this->assertTrue($plain->getRejectOnTimeout());
+
+        $none = $this->makeMessage([
+            'class' => [SleepJob::class, 'execute'],
+            'data' => [],
+            'metadata' => [
+                'stamps' => [(new RejectOnTimeoutStamp(true))->toArray()],
+            ],
+        ]);
+        $this->assertTrue($none->getRejectOnTimeout());
+
+        $default = $this->makeMessage([
+            'class' => [SleepJob::class, 'execute'],
+            'data' => [],
+        ]);
+        $this->assertFalse($default->getRejectOnTimeout());
     }
 
     /**
