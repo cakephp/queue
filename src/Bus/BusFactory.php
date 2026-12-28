@@ -188,6 +188,7 @@ class BusFactory
                 } catch (Throwable) {
                     $events = null;
                 }
+
                 if ($events instanceof EventManagerInterface) {
                     $events->on($listener);
                 }

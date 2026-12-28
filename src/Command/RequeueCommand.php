@@ -22,11 +22,9 @@ use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\ORM\Locator\LocatorAwareTrait;
 use Cake\Queue\Bus\BusFactory;
-use Cake\Queue\Bus\NonSendableStampInterface;
-use Cake\Queue\Bus\StampInterface;
+use Cake\Queue\Bus\StampParser;
 use Cake\Queue\QueueManager;
 use Exception;
-use Throwable;
 
 class RequeueCommand extends Command
 {
@@ -205,32 +203,6 @@ class RequeueCommand extends Command
             $types = [];
         }
 
-        $stamps = [];
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $type = $row['type'] ?? null;
-            if (!is_string($type)) {
-                continue;
-            }
-            $class = $types[$type] ?? null;
-            if ($class === null || !class_exists($class)) {
-                continue;
-            }
-            if (!is_subclass_of($class, StampInterface::class, true)) {
-                continue;
-            }
-            if (is_subclass_of($class, NonSendableStampInterface::class, true)) {
-                continue;
-            }
-            try {
-                $stamps[] = $class::fromArray($row);
-            } catch (Throwable) {
-                continue;
-            }
-        }
-
-        return [$metadata, $stamps];
+        return [$metadata, StampParser::parseRows($rows, $types)];
     }
 }

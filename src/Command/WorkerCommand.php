@@ -99,7 +99,7 @@ class WorkerCommand extends Command
         ]);
         $parser->addOption('max-attempts', [
             'help' => 'Maximum number of times each job will be attempted.'
-                . ' Maximum attempts defined on a job will override this value.',
+                . ' A per-message MaxAttemptsStamp and maximum attempts defined on a job will override this value.',
             'default' => null,
             'short' => 'a',
         ]);
