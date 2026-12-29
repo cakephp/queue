@@ -263,6 +263,50 @@ class FailedJobsListenerTest extends TestCase
         $this->assertSame($parsedBody['metadata'], $failedJob->metadata);
     }
 
+    public function testFailedJobPreservesTimeoutStampsOnTimeoutEvent()
+    {
+        $parsedBody = [
+            'class' => [LogToDebugJob::class, 'execute'],
+            'data' => ['example_key' => 'example_value'],
+            'metadata' => [
+                'stamps' => [
+                    ['type' => 'TimeoutStamp', 'v' => 1, 'seconds' => 5],
+                    ['type' => 'RejectOnTimeoutStamp', 'v' => 1, 'rejectOnTimeout' => true],
+                ],
+            ],
+            'requeueOptions' => [
+                'config' => 'example_config',
+                'priority' => 'example_priority',
+                'queue' => 'example_queue',
+            ],
+        ];
+        $messageBody = json_encode($parsedBody);
+        $connectionFactory = new NullConnectionFactory();
+
+        $context = $connectionFactory->createContext();
+        $originalMessage = new NullMessage($messageBody);
+        $message = new Message($originalMessage, $context);
+
+        $event = new Event(
+            'Consumption.TimeoutExtension.failed',
+            $message,
+            ['exception' => 'Job timed out after 5 seconds.'],
+        );
+
+        /** @var \Cake\Queue\Model\Table\FailedJobsTable $failedJobsTable */
+        $failedJobsTable = $this->getTableLocator()->get('Cake/Queue.FailedJobs');
+        $failedJobsTable->deleteAll(['1=1']);
+
+        EventManager::instance()->on(new FailedJobsListener());
+        EventManager::instance()->dispatch($event);
+
+        $this->assertSame(1, $failedJobsTable->find()->count());
+
+        $failedJob = $failedJobsTable->find()->first();
+        $this->assertSame($parsedBody['metadata'], $failedJob->metadata);
+        $this->assertSame('Job timed out after 5 seconds.', $failedJob->exception);
+    }
+
     public function testFailedJobWithoutMetadataStoresNull()
     {
         $parsedBody = [

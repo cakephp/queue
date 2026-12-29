@@ -6,12 +6,12 @@ the payload: `QueueManager::push()` data handling is unchanged.
 
 Attributes act as class level defaults. Values passed to `push()` for a
 single dispatch win over attributes. Between attributes and the legacy
-static properties `$maxAttempts` and `$shouldBeUnique`, the nearest
-declaration in the class hierarchy wins.
+static properties `$maxAttempts`, `$shouldBeUnique`, `$timeout`, and
+`$rejectOnTimeout`, the nearest declaration in the class hierarchy wins.
 
 ## Declaring attributes
 
-The `Cake\Queue\Attribute` namespace provides seven attributes, each
+The `Cake\Queue\Attribute` namespace provides nine attributes, each
 targeted at the job class:
 
 ```php
@@ -26,7 +26,9 @@ use Cake\Queue\Attribute\Expires;
 use Cake\Queue\Attribute\MaxAttempts;
 use Cake\Queue\Attribute\Priority;
 use Cake\Queue\Attribute\Queue;
+use Cake\Queue\Attribute\RejectOnTimeout;
 use Cake\Queue\Attribute\ShouldBeUnique;
+use Cake\Queue\Attribute\Timeout;
 use Cake\Queue\Job\JobInterface;
 use Cake\Queue\Job\Message;
 use Enqueue\Client\MessagePriority;
@@ -38,6 +40,8 @@ use Interop\Queue\Processor;
 #[Expires(3600)]
 #[Priority(MessagePriority::HIGH)]
 #[MaxAttempts(7)]
+#[Timeout(30)]
+#[RejectOnTimeout]
 #[ShouldBeUnique]
 class SendWelcomeEmailJob implements JobInterface
 {
@@ -58,6 +62,9 @@ class SendWelcomeEmailJob implements JobInterface
 - `Priority(string $priority)`: transport priority, one of the
   `Enqueue\Client\MessagePriority` constants.
 - `MaxAttempts(int $maxAttempts)`: maximum number of processing attempts.
+- `Timeout(int $timeout)`: execution timeout in seconds for a single run.
+- `RejectOnTimeout(bool $rejectOnTimeout = true)`: whether an expired
+  timeout rejects the message instead of requeueing it.
 - `ShouldBeUnique(bool $shouldBeUnique = true)`: allow only one queued
   copy of the same job class, method, and payload at a time.
 
@@ -78,10 +85,12 @@ the least specific one:
 2. The nearest declaration in the class hierarchy. Levels are checked
    from the job class upwards. At each level an attribute wins over a
    static property declared at the same level. Static properties exist
-   only for `MaxAttempts` and `ShouldBeUnique`.
+   only for `MaxAttempts`, `ShouldBeUnique`, `Timeout`, and
+   `RejectOnTimeout`.
 3. Configured or worker defaults: the queue config named queue, then
    `default`, for `Queue`; the worker `--max-attempts` option, then
-   unlimited retries, for `MaxAttempts`.
+   unlimited retries, for `MaxAttempts`; the worker `--job-timeout`
+   option, then no timeout, for `Timeout`.
 
 Mixing sources is fine. An explicit `delay` option combines with an
 attribute queue, and an attribute delay combines with an explicit queue.
@@ -177,6 +186,13 @@ other means. There is no per-dispatch push option for it: the limit is a
 class level setting, with the worker `--max-attempts` option as the
 fallback default. A per-message `MaxAttemptsStamp` carried on the
 message wins over both the attribute and the static property.
+
+`Timeout` and `RejectOnTimeout` are likewise read when the message is
+consumed, through `Message::getTimeout()` and
+`Message::getRejectOnTimeout()`, with the worker `--job-timeout` option
+as the fallback default for the timeout. Per-message `TimeoutStamp` /
+`RejectOnTimeoutStamp` values win over both the attributes and the
+static properties (see "Job Timeout" in the Jobs documentation).
 
 ## Requeued failed jobs
 

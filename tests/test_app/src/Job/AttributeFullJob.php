@@ -9,7 +9,9 @@ use Cake\Queue\Attribute\Expires;
 use Cake\Queue\Attribute\MaxAttempts;
 use Cake\Queue\Attribute\Priority;
 use Cake\Queue\Attribute\Queue;
+use Cake\Queue\Attribute\RejectOnTimeout;
 use Cake\Queue\Attribute\ShouldBeUnique;
+use Cake\Queue\Attribute\Timeout;
 use Cake\Queue\Job\JobInterface;
 use Cake\Queue\Job\Message;
 use Interop\Queue\Processor;
@@ -20,6 +22,8 @@ use Interop\Queue\Processor;
 #[Expires(3600)]
 #[Priority('high')]
 #[MaxAttempts(7)]
+#[Timeout(30)]
+#[RejectOnTimeout]
 #[ShouldBeUnique]
 class AttributeFullJob implements JobInterface
 {

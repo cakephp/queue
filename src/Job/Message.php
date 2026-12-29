@@ -20,6 +20,8 @@ use ArrayAccess;
 use Cake\Container\ContainerInterface;
 use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Bus\StampParser;
 use Cake\Queue\Dto\DtoManager;
 use Cake\Utility\Hash;
@@ -278,6 +280,48 @@ class Message implements JsonSerializable
         $class = $target[0];
 
         return JobAttributeReader::getMaxAttempts($class);
+    }
+
+    /**
+     * The execution timeout in seconds for this message, if any.
+     * A stamped timeout wins over the job class declaration.
+     *
+     * Resolves the stamp first, then the `Timeout` attribute or the
+     * static `$timeout` property through `JobAttributeReader`.
+     */
+    public function getTimeout(): ?int
+    {
+        $target = $this->getTarget();
+
+        $stamp = StampParser::lastFromBody($this->parsedBody, TimeoutStamp::class);
+        if ($stamp instanceof TimeoutStamp) {
+            return $stamp->getTimeout();
+        }
+
+        $class = $target[0];
+
+        return JobAttributeReader::getTimeout($class);
+    }
+
+    /**
+     * Whether a timeout is terminal for this message.
+     * A stamped decision wins over the job class declaration.
+     *
+     * Resolves the stamp first, then the `RejectOnTimeout` attribute or
+     * the static `$rejectOnTimeout` property through `JobAttributeReader`.
+     */
+    public function getRejectOnTimeout(): bool
+    {
+        $target = $this->getTarget();
+
+        $stamp = StampParser::lastFromBody($this->parsedBody, RejectOnTimeoutStamp::class);
+        if ($stamp instanceof RejectOnTimeoutStamp) {
+            return $stamp->isRejectOnTimeout();
+        }
+
+        $class = $target[0];
+
+        return JobAttributeReader::isRejectOnTimeout($class);
     }
 
     /**

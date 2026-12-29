@@ -25,6 +25,8 @@ use Cake\Queue\Bus\MessageBus;
 use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\JobMessageStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
+use Cake\Queue\Consumption\LimitAttemptsExtension;
+use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\Job\Message;
 use Cake\Queue\QueueManager;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
@@ -37,6 +39,7 @@ use Interop\Queue\Message as QueueMessage;
 use Interop\Queue\Processor as InteropProcessor;
 use InvalidArgumentException;
 use Psr\Log\NullLogger;
+use ReflectionProperty;
 use RuntimeException;
 use stdClass;
 use TestApp\Bus\CountingMiddleware;
@@ -179,6 +182,44 @@ class BusFactoryTest extends TestCase
         $this->expectExceptionMessage('maxRuntime');
 
         BusFactory::consumeExtensions('bus-a', new NullLogger(), null, null, -5);
+    }
+
+    public function testConsumeExtensionsRejectsNonPositiveTimeout(): void
+    {
+        QueueManager::setConfig('bus-a', ['url' => 'null:']);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('timeout');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger(), null, null, null, 0);
+    }
+
+    public function testConsumeExtensionsRunsTimeoutBeforeLimitAttempts(): void
+    {
+        QueueManager::setConfig('bus-a', ['url' => 'null:']);
+
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger(), 3, null, null, 30);
+
+        $property = new ReflectionProperty($extension, 'messageResultExtensions');
+        /** @var array<int, object> $resultExtensions */
+        $resultExtensions = $property->getValue($extension);
+
+        $timeoutAt = null;
+        $attemptsAt = null;
+        foreach ($resultExtensions as $index => $resultExtension) {
+            if ($resultExtension instanceof TimeoutExtension) {
+                $timeoutAt = $index;
+            }
+
+            if ($resultExtension instanceof LimitAttemptsExtension) {
+                $attemptsAt = $index;
+            }
+        }
+
+        $this->assertNotNull($timeoutAt);
+        $this->assertNotNull($attemptsAt);
+        $this->assertLessThan($attemptsAt, $timeoutAt);
+        $this->assertCount(1, array_filter($resultExtensions, static fn($item) => $item instanceof TimeoutExtension));
     }
 
     public function testPrebuiltMiddlewareIsSharedWhileClassNamesResolveFresh(): void

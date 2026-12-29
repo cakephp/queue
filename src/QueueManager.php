@@ -27,6 +27,8 @@ use Cake\Queue\Bus\DispatchResult;
 use Cake\Queue\Bus\Envelope;
 use Cake\Queue\Bus\NonSendableStampInterface;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Bus\StampInterface;
 use Cake\Queue\Client\EnqueueClient;
 use Cake\Queue\Dto\DtoManager;
@@ -319,10 +321,17 @@ class QueueManager
      *      Defaults to the `Priority` attribute value, then `null`.
      *   - `queue` - The name of a queue to use, from the `Queue` attribute value,
      *      then queue `config` array or string 'default' if empty.
+     *   - `timeout` - Per-message execution timeout in integer seconds, carried
+     *      as a `TimeoutStamp`. Overrides the `stamps` option for the same
+     *      message. Default `null`.
+     *   - `rejectOnTimeout` - Whether a timeout rejects the message instead of
+     *      requeueing it, carried as a `RejectOnTimeoutStamp`. Overrides the
+     *      `stamps` option for the same message. Default `null`.
      * Job classes may declare additive defaults via `Cake\Queue\Attribute\*`
      * attributes. Explicit `$options` values always win over attributes, and
      * the nearest declaration in the class hierarchy wins, and at the same
-     * level attributes win over static properties (`$maxAttempts`, `$shouldBeUnique`).
+     * level attributes win over static properties (`$maxAttempts`,
+     * `$shouldBeUnique`, `$timeout`, `$rejectOnTimeout`).
      * @return \Cake\Queue\Bus\DispatchResult Dispatch outcome: transport message
      *   identity (null when the transport assigns none) and whether the dispatch
      *   was skipped as a duplicate unique job.
@@ -384,6 +393,24 @@ class QueueManager
                     $stamp::class,
                 ));
             }
+        }
+
+        $timeout = $options['timeout'] ?? null;
+        if ($timeout !== null) {
+            if (!is_int($timeout) || $timeout < 1) {
+                throw new InvalidArgumentException('The `timeout` option must be a positive integer.');
+            }
+
+            $stamps[] = new TimeoutStamp($timeout);
+        }
+
+        $rejectOnTimeout = $options['rejectOnTimeout'] ?? null;
+        if ($rejectOnTimeout !== null) {
+            if (!is_bool($rejectOnTimeout)) {
+                throw new InvalidArgumentException('The `rejectOnTimeout` option must be a boolean.');
+            }
+
+            $stamps[] = new RejectOnTimeoutStamp($rejectOnTimeout);
         }
 
         $metadata = $options['metadata'] ?? null;

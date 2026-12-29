@@ -43,6 +43,7 @@ The `Message` object exposes:
 
 - `getArgument($key = null, $default = null)` to fetch the full payload or a nested value using `Hash::get()` notation.
 - `getMaxAttempts()` to read the effective attempt budget for this message (see "Job Properties").
+- `getTimeout()` / `getRejectOnTimeout()` to read the effective execution timeout for this message (see "Job Timeout").
 - `getMetadata()` to read the envelope metadata recorded next to the payload (see "Message Metadata Envelope").
 - `getContext()` to access the original queue context.
 - `getOriginalMessage()` to access the broker-specific message object.
@@ -65,6 +66,34 @@ Returning any other value is treated as a failure and results in the message bei
 - `shouldBeUnique` allows only one queued copy of the same job class, method, and payload. Duplicate pushes are ignored. This requires `uniqueCache` in the queue configuration. When the payload is a DTO, its class is also factored into the uniqueness check, so two different DTO classes with coincidentally identical data are never treated as duplicates of each other. Stamp values are not part of the uniqueness check, so a duplicate push carrying a different `MaxAttemptsStamp` is still skipped and the first stamp stands.
 
 Jobs can also declare these and other queue defaults with attributes instead of static properties. See [Job Attributes](/job-attributes) for the full set and the resolution order.
+
+- `timeout` and `rejectOnTimeout` are covered in "Job Timeout" below.
+
+## Job Timeout
+
+A job can carry an execution timeout in whole seconds. When it expires while the job runs, the job is interrupted with a `Cake\Queue\Job\JobTimeoutException` thrown into its stack, and the message follows the normal failure path (requeue, subject to the attempt budget), unless `rejectOnTimeout` makes the timeout terminal (reject, optionally stored as a failed job).
+
+Timeouts are **disabled by default**: nothing is armed unless a value resolves for the message. Precedence, highest first:
+
+1. `TimeoutStamp` / `RejectOnTimeoutStamp` on the message (via the `timeout`/`rejectOnTimeout` push options, the `stamps` option, or a dispatch middleware);
+2. the job class `Timeout` / `RejectOnTimeout` attributes or the statics `public static $timeout` and `public static $rejectOnTimeout` (at the same hierarchy level the attribute wins — see "Job Attributes");
+3. the worker `--job-timeout` option.
+
+```php
+#[Timeout(30)]
+#[RejectOnTimeout(true)]
+```
+
+Requirements and limitations:
+
+- This timeout bounds a single job execution only. It is distinct from the worker `--max-runtime` option (whole process lifetime, checked between messages), from `receiveTimeout` (poll wait in milliseconds while idle) and from `expires` (broker TTL before consumption).
+- Graceful-shutdown signal handling is separate: Enqueue's `SignalExtension` catches `SIGTERM`/`SIGQUIT`/`SIGINT` and stops consumption between messages without interrupting the running job. This timeout instead uses `SIGALRM` per message to interrupt the job itself at its deadline.
+- The `pcntl` extension is required. Without it, timeouts are silently disabled (a debug log records this once); jobs still run normally.
+- Timeouts are whole seconds (`pcntl_alarm()` granularity). A declared timeout of `0` (attribute or static) disables the timeout for that job class, including any worker `--job-timeout` fallback.
+- When `rejectOnTimeout` is enabled, an expired timeout is terminal even if the job catches the exception and tries to continue or return success: the result is converted to a reject. With reject-on-timeout disabled, code inside the job that catches `Throwable` around the whole execution can swallow the deadline and have its result stand; do not do that around long-running work.
+- A handler cannot run while the engine is inside a blocking native call (for example `curl_exec` in libcurl) until that call returns. Jobs performing HTTP calls still need client-side timeouts.
+- The timeout applies to worker consumption only, not to jobs invoked synchronously inside a web request.
+- An opt-in kill mode (the `killOnTimeout` argument of `TimeoutExtension` / `BusFactory::consumeExtensions()`; no CLI flag) terminates the worker process with `SIGKILL` instead of unwinding the job. It is only safe with transports that redeliver unacked messages after a visibility timeout; with at-most-once transports such as the filesystem transport, which removes a message on receive, the killed job's message is lost.
 
 ## Queueing Jobs
 
@@ -95,6 +124,8 @@ Supported options:
 - `priority`: one of `\Enqueue\Client\MessagePriority::VERY_LOW`, `LOW`, `NORMAL`, `HIGH`, or `VERY_HIGH`. Defaults to the job's `Priority` attribute value, then `null`.
 - `queue`: queue name to use. Defaults to the job's `Queue` attribute value, then the configured queue, then `default`.
 - `stamps`: list of `Cake\Queue\Bus\StampInterface` carried by the dispatch envelope and written to the message `metadata.stamps` (see "Message Bus"). For example, `new \Cake\Queue\Bus\Stamp\MaxAttemptsStamp(5)` sets the per-message attempt budget. Defaults to `[]`.
+- `timeout`: per-message execution timeout in seconds, carried as a `TimeoutStamp` (see "Job Timeout"). Overrides any `TimeoutStamp` given through `stamps`. Default `null`.
+- `rejectOnTimeout`: whether an expired timeout rejects the message instead of requeueing it, carried as a `RejectOnTimeoutStamp`. Overrides any `RejectOnTimeoutStamp` given through `stamps`. Default `null`.
 
 ## Dispatching and Receiving DTOs
 
