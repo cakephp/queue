@@ -74,8 +74,8 @@ class SendMailJob implements JobInterface
         }
 
         if (
-            !class_exists($transportClassName) ||
-            !method_exists($transportClassName, 'send')
+            !class_exists($transportClassName)
+            || !method_exists($transportClassName, 'send')
         ) {
             return TransportFactory::get($transportClassName);
         }

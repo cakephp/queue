@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace TestApp\Job;
 
+use Cake\Queue\Attribute\MaxAttempts;
 use Cake\Queue\Job\JobInterface;
 use Cake\Queue\Job\Message;
 use Interop\Queue\Processor;
@@ -10,15 +11,9 @@ use Interop\Queue\Processor;
 /**
  * Upload job
  */
+#[MaxAttempts(3)]
 class UploadJob implements JobInterface
 {
-    /**
-     * The maximum number of times the job may be attempted.
-     *
-     * @var int|null
-     */
-    public static $maxAttempts = 3;
-
     /**
      * Executes logic for UploadJob
      *

@@ -13,38 +13,33 @@
  * @license       https://opensource.org/licenses/MIT MIT License
  */
 #}
+{% set classImports = [
+    'Cake\\Queue\\Job\\JobInterface',
+    'Cake\\Queue\\Job\\Message',
+    'Interop\\Queue\\Processor',
+] %}
+{% if maxAttempts %}
+    {%~ set classImports = classImports|merge(['Cake\\Queue\\Attribute\\MaxAttempts']) %}
+{% endif %}
+{% if isUnique %}
+    {%~ set classImports = classImports|merge(['Cake\\Queue\\Attribute\\ShouldBeUnique']) %}
+{% endif %}
 {{ element('Bake.file_header', {
     namespace: "#{namespace}\\Job",
-    classImports: [
-        'Cake\\Queue\\Job\\JobInterface',
-        'Cake\\Queue\\Job\\Message',
-        'Interop\\Queue\\Processor',
-    ],
+    classImports: classImports,
 }) }}
 
 /**
  * {{ name }} job
  */
-class {{ name }}Job implements JobInterface
-{
 {% if maxAttempts %}
-    /**
-     * The maximum number of times the job may be attempted.
-     *
-     * @var int|null
-     */
-    public static $maxAttempts = {{ maxAttempts }};
-
+#[MaxAttempts({{ maxAttempts }})]
 {% endif %}
 {% if isUnique %}
-    /**
-     * Whether there should be only one instance of a job on the queue at a time. (optional property)
-     *
-     * @var bool
-     */
-    public static $shouldBeUnique = true;
-
+#[ShouldBeUnique]
 {% endif %}
+class {{ name }}Job implements JobInterface
+{
     /**
      * Executes logic for {{ name }}Job
      *

@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 namespace Cake\Queue\Test\TestCase\Bus;
 
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
 use Cake\Queue\Bus\BusFactory;
 use Cake\Queue\Bus\Dispatch;
 use Cake\Queue\Bus\Envelope;

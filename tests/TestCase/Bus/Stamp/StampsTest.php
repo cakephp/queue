@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace Cake\Queue\Test\TestCase\Bus\Stamp;
 
 use Cake\Queue\Bus\Stamp\HandledStamp;
+use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
 use Cake\Queue\Bus\Stamp\SentStamp;
 use Cake\Queue\Bus\Stamp\SkippedAsDuplicateStamp;
@@ -59,6 +60,10 @@ class StampsTest extends TestCase
             'skipped' => [
                 new SkippedAsDuplicateStamp(),
                 ['type' => 'SkippedAsDuplicateStamp', 'v' => 1],
+            ],
+            'max attempts' => [
+                new MaxAttemptsStamp(3),
+                ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 3],
             ],
         ];
     }
@@ -109,6 +114,26 @@ class StampsTest extends TestCase
         ReceivedStamp::fromArray(['type' => 'ReceivedStamp', 'v' => 1, 'transport' => '']);
     }
 
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function nonPositiveMaxAttemptsProvider(): array
+    {
+        return [
+            'zero' => [0],
+            'negative' => [-1],
+        ];
+    }
+
+    #[DataProvider('nonPositiveMaxAttemptsProvider')]
+    public function testMaxAttemptsStampConstructRejectsNonPositive(int $maxAttempts): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('positive integer `maxAttempts`');
+
+        new MaxAttemptsStamp($maxAttempts);
+    }
+
     public function testHandledStampDegradesObjects(): void
     {
         $stamp = new HandledStamp(Result::requeue('nope'));
@@ -133,6 +158,11 @@ class StampsTest extends TestCase
             'sent non-string' => [SentStamp::class, ['messageId' => 42]],
             'tenant missing' => [TenantStamp::class, []],
             'tenant empty' => [TenantStamp::class, ['tenant' => '']],
+            'max attempts missing' => [MaxAttemptsStamp::class, []],
+            'max attempts zero' => [MaxAttemptsStamp::class, ['maxAttempts' => 0]],
+            'max attempts negative' => [MaxAttemptsStamp::class, ['maxAttempts' => -1]],
+            'max attempts non-integer' => [MaxAttemptsStamp::class, ['maxAttempts' => '3']],
+            'max attempts float' => [MaxAttemptsStamp::class, ['maxAttempts' => 3.0]],
         ];
     }
 

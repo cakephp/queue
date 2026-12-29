@@ -20,6 +20,7 @@ use BadMethodCallException;
 use Cake\Cache\Cache;
 use Cake\Core\App;
 use Cake\Log\Log;
+use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Bus\BusFactory;
 use Cake\Queue\Bus\Dispatch;
 use Cake\Queue\Bus\DispatchResult;
@@ -55,7 +56,7 @@ class QueueManager
      * Set automatically from `QueuePlugin::services()` when the application
      * uses dependency injection. Any PSR-11 container is accepted for
      * storage and engine wiring, but service resolution (bus middleware,
-     * jobs, listeners) requires a `Cake\Core\ContainerInterface`
+     * jobs, listeners) requires a `Cake\Container\ContainerInterface`
      * instance: other containers are ignored there and classes are
      * instantiated directly.
      */
@@ -69,7 +70,7 @@ class QueueManager
      * themselves are rebuilt on every use (`BusFactory::reset()` is a
      * no-op kept for backward compatibility). Bus
      * middleware, jobs and listeners resolve through it only when it is a
-     * `Cake\Core\ContainerInterface` instance.
+     * `Cake\Container\ContainerInterface` instance.
      *
      * @param \Psr\Container\ContainerInterface|null $container Container instance or null to detach.
      * @return void
@@ -286,16 +287,19 @@ class QueueManager
      *   name is stored as message metadata (uniqueness / debugging). Jobs must still
      *   pass the expected class to `Message::getDto()`.
      * @param array<string, mixed> $options An array of options for publishing the job:
-     *   - `config` - A queue config name. Defaults to 'default'.
+     *   - `config` - A queue config name. Defaults to the `Config` attribute value,
+     *      then 'default'.
      *   - `delay` - Time (in integer seconds) to delay message, after which it
-     *      will be processed. Not all message brokers accept this. Default `null`.
+     *      will be processed. Not all message brokers accept this. Defaults to the
+     *      `Delay` attribute value, then `null`.
      *   - `dtoClass` - Optional DTO class metadata recorded on the message body.
      *     Only needed when `$data` is an array. Ignored when `$data` is already a DTO
      *     object. Does not control hydration. The job passes the expected class to
      *     `Message::getDto()`. Default `null`.
      *   - `expires` - Time (in integer seconds) after which the message expires.
      *     The message will be removed from the queue if this time is exceeded
-     *     and it has not been consumed. Default `null`.
+     *     and it has not been consumed. Defaults to the `Expires` attribute value,
+     *     then `null`.
      *   - `metadata` - Optional envelope data recorded on the message body next
      *     to `data` (e.g. `tags`, `_uniqueId`, `batch_id`). Unlike `data` it is
      *     never passed to the job or hydrated into a DTO. Omitted from the body
@@ -312,8 +316,13 @@ class QueueManager
      *      - `\Enqueue\Client\MessagePriority::NORMAL`
      *      - `\Enqueue\Client\MessagePriority::HIGH`
      *      - `\Enqueue\Client\MessagePriority::VERY_HIGH`
-     *   - `queue` - The name of a queue to use, from queue `config` array or
-     *      string 'default' if empty.
+     *      Defaults to the `Priority` attribute value, then `null`.
+     *   - `queue` - The name of a queue to use, from the `Queue` attribute value,
+     *      then queue `config` array or string 'default' if empty.
+     * Job classes may declare additive defaults via `Cake\Queue\Attribute\*`
+     * attributes. Explicit `$options` values always win over attributes, and
+     * the nearest declaration in the class hierarchy wins, and at the same
+     * level attributes win over static properties (`$maxAttempts`, `$shouldBeUnique`).
      * @return \Cake\Queue\Bus\DispatchResult Dispatch outcome: transport message
      *   identity (null when the transport assigns none) and whether the dispatch
      *   was skipped as a duplicate unique job.
@@ -337,7 +346,7 @@ class QueueManager
             $data = DtoManager::serialize($data);
         }
 
-        $name = $options['config'] ?? 'default';
+        $name = $options['config'] ?? JobAttributeReader::getConfig($class) ?? 'default';
 
         $config = static::getConfig($name);
         if ($config === null) {
@@ -348,7 +357,7 @@ class QueueManager
             'logger' => null,
         ];
 
-        $queue = $options['queue'] ?? $config['queue'] ?? 'default';
+        $queue = $options['queue'] ?? JobAttributeReader::getQueue($class) ?? $config['queue'] ?? 'default';
 
         $stamps = $options['stamps'] ?? [];
         if (!is_array($stamps)) {
@@ -400,9 +409,9 @@ class QueueManager
             $dtoClass,
             $queue,
             $name,
-            $options['delay'] ?? null,
-            $options['expires'] ?? null,
-            $options['priority'] ?? null,
+            $options['delay'] ?? JobAttributeReader::getDelay($class),
+            $options['expires'] ?? JobAttributeReader::getExpires($class),
+            $options['priority'] ?? JobAttributeReader::getPriority($class),
             $metadata,
         );
         $envelope = new Envelope($dispatch, $stamps);

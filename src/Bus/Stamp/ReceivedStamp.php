@@ -71,8 +71,9 @@ final class ReceivedStamp implements NonSendableStampInterface
     public static function fromArray(array $data): static
     {
         if (
-            !isset($data['transport']) || !is_string($data['transport']) ||
-            $data['transport'] === ''
+            !isset($data['transport'])
+            || !is_string($data['transport'])
+            || $data['transport'] === ''
         ) {
             throw new InvalidArgumentException('ReceivedStamp requires a non-empty string `transport`.');
         }

@@ -16,7 +16,7 @@ declare(strict_types=1);
  */
 namespace Cake\Queue\Bus;
 
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
 use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\JobMessageStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
@@ -57,7 +57,7 @@ final class BusProcessor implements InteropProcessor
 
     /**
      * @param \Cake\Queue\Bus\MessageBus $bus Consume bus to handle envelopes.
-     * @param \Cake\Core\ContainerInterface|null $container DI container instance.
+     * @param \Cake\Container\ContainerInterface|null $container DI container instance.
      * @param string $transport Transport name recorded on the `ReceivedStamp`.
      * @param array<string, class-string<\Cake\Queue\Bus\StampInterface>> $stampTypes
      *   App-defined stamp types used when parsing the body (merged over core types).

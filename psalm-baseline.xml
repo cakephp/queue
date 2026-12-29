@@ -22,11 +22,6 @@
       <code><![CDATA[?string]]></code>
     </PossiblyUnusedReturnValue>
   </file>
-  <file src="src/Job/Message.php">
-    <PossiblyFalseArgument>
-      <code><![CDATA[json_encode($target)]]></code>
-    </PossiblyFalseArgument>
-  </file>
   <file src="src/Job/SendMailJob.php">
     <PossiblyUnusedReturnValue>
       <code><![CDATA[?string]]></code>

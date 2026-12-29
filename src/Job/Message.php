@@ -17,7 +17,10 @@ declare(strict_types=1);
 namespace Cake\Queue\Job;
 
 use ArrayAccess;
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
+use Cake\Queue\Attribute\JobAttributeReader;
+use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
+use Cake\Queue\Bus\StampParser;
 use Cake\Queue\Dto\DtoManager;
 use Cake\Utility\Hash;
 use Closure;
@@ -50,7 +53,7 @@ class Message implements JsonSerializable
      *
      * @param \Interop\Queue\Message $originalMessage Queue message.
      * @param \Interop\Queue\Context $context Context.
-     * @param \Cake\Core\ContainerInterface|null $container DI container instance
+     * @param \Cake\Container\ContainerInterface|null $container DI container instance
      */
     public function __construct(
         protected readonly QueueMessage $originalMessage,
@@ -131,7 +134,16 @@ class Message implements JsonSerializable
             $object = new $target[0]();
         }
 
-        $this->callable = Closure::fromCallable([$object, $target[1]]);
+        $callable = [$object, $target[1]];
+        if (!is_callable($callable)) {
+            throw new RuntimeException(sprintf(
+                'Message callable `%s::%s` is not callable.',
+                $target[0],
+                $target[1],
+            ));
+        }
+
+        $this->callable = Closure::fromCallable($callable);
 
         return $this->callable;
     }
@@ -149,7 +161,7 @@ class Message implements JsonSerializable
         if (!is_array($target) || count($target) !== 2) {
             throw new RuntimeException(sprintf(
                 'Message class should be in the form `[class, method]` got `%s`',
-                json_encode($target),
+                (string)json_encode($target),
             ));
         }
 
@@ -248,15 +260,24 @@ class Message implements JsonSerializable
     }
 
     /**
-     * The maximum number of attempts allowed by the job.
+     * The maximum number of attempts allowed for this message.
+     * A stamped budget wins over the job class declaration.
+     *
+     * Resolves the stamp first, then the `MaxAttempts` attribute or the
+     * static `$maxAttempts` property through `JobAttributeReader`.
      */
     public function getMaxAttempts(): ?int
     {
         $target = $this->getTarget();
 
+        $stamp = StampParser::lastFromBody($this->parsedBody, MaxAttemptsStamp::class);
+        if ($stamp instanceof MaxAttemptsStamp) {
+            return $stamp->getMaxAttempts();
+        }
+
         $class = $target[0];
 
-        return $class::$maxAttempts ?? null;
+        return JobAttributeReader::getMaxAttempts($class);
     }
 
     /**

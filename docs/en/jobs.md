@@ -42,6 +42,7 @@ Job classes can use constructor injection in the same way as controllers or comm
 The `Message` object exposes:
 
 - `getArgument($key = null, $default = null)` to fetch the full payload or a nested value using `Hash::get()` notation.
+- `getMaxAttempts()` to read the effective attempt budget for this message (see "Job Properties").
 - `getMetadata()` to read the envelope metadata recorded next to the payload (see "Message Metadata Envelope").
 - `getContext()` to access the original queue context.
 - `getOriginalMessage()` to access the broker-specific message object.
@@ -60,8 +61,10 @@ Returning any other value is treated as a failure and results in the message bei
 
 ## Job Properties
 
-- `maxAttempts` limits how many times a job can be retried after an exception or explicit `Processor::REQUEUE`. If unset, the worker's `--max-attempts` option applies. If neither is set, retries are unlimited.
-- `shouldBeUnique` allows only one queued copy of the same job class, method, and payload. Duplicate pushes are ignored. This requires `uniqueCache` in the queue configuration. When the payload is a DTO, its class is also factored into the uniqueness check, so two different DTO classes with coincidentally identical data are never treated as duplicates of each other.
+- `maxAttempts` limits how many times a job can be retried after an exception or explicit `Processor::REQUEUE`. If unset, the worker's `--max-attempts` option applies. If neither is set, retries are unlimited. A per-message budget beats both: attach `new \Cake\Queue\Bus\Stamp\MaxAttemptsStamp($n)` through the `stamps` push option or a dispatch middleware, and that message is attempted at most `$n` times in total (including the first attempt), whatever the job class and the worker command say. The stamp travels in `metadata.stamps`, so the budget survives retries and failed-job requeue; corrupt stamp rows are skipped and fall back to the job property, then to the worker option or unlimited.
+- `shouldBeUnique` allows only one queued copy of the same job class, method, and payload. Duplicate pushes are ignored. This requires `uniqueCache` in the queue configuration. When the payload is a DTO, its class is also factored into the uniqueness check, so two different DTO classes with coincidentally identical data are never treated as duplicates of each other. Stamp values are not part of the uniqueness check, so a duplicate push carrying a different `MaxAttemptsStamp` is still skipped and the first stamp stands.
+
+Jobs can also declare these and other queue defaults with attributes instead of static properties. See [Job Attributes](/job-attributes) for the full set and the resolution order.
 
 ## Queueing Jobs
 
@@ -85,12 +88,13 @@ Arguments:
 
 Supported options:
 
-- `config`: queue config name. Defaults to `default`.
-- `delay`: delay processing by a number of seconds. Broker support varies.
-- `expires`: expire the message after a number of seconds if it has not been consumed.
+- `config`: queue config name. Defaults to the job's `Config` attribute value, then `default`.
+- `delay`: delay processing by a number of seconds. Broker support varies. Defaults to the job's `Delay` attribute value, then `null`.
+- `expires`: expire the message after a number of seconds if it has not been consumed. Defaults to the job's `Expires` attribute value, then `null`.
 - `metadata`: optional envelope array recorded on the message body next to `data` (e.g. `tags`, `_uniqueId`, `batch_id`). Unlike `data` it is never passed to the job or hydrated into a DTO. Omitted from the body when empty. Defaults to `[]`.
-- `priority`: one of `\Enqueue\Client\MessagePriority::VERY_LOW`, `LOW`, `NORMAL`, `HIGH`, or `VERY_HIGH`.
-- `queue`: queue name to use. Defaults to the configured queue, then `default`.
+- `priority`: one of `\Enqueue\Client\MessagePriority::VERY_LOW`, `LOW`, `NORMAL`, `HIGH`, or `VERY_HIGH`. Defaults to the job's `Priority` attribute value, then `null`.
+- `queue`: queue name to use. Defaults to the job's `Queue` attribute value, then the configured queue, then `default`.
+- `stamps`: list of `Cake\Queue\Bus\StampInterface` carried by the dispatch envelope and written to the message `metadata.stamps` (see "Message Bus"). For example, `new \Cake\Queue\Bus\Stamp\MaxAttemptsStamp(5)` sets the per-message attempt budget. Defaults to `[]`.
 
 ## Dispatching and Receiving DTOs
 

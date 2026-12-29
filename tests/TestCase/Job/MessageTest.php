@@ -16,6 +16,7 @@ declare(strict_types=1);
  */
 namespace Cake\Queue\Test\TestCase\Job;
 
+use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Job\Message;
 use Cake\TestSuite\TestCase;
 use Closure;
@@ -304,6 +305,82 @@ class MessageTest extends TestCase
             'data' => ['id' => 7],
         ])), $context);
         $this->assertSame([], $plain->getMetadata());
+    }
+
+    /**
+     * Test that a stamped attempt budget overrides the job static property.
+     *
+     * @return void
+     */
+    public function testGetMaxAttemptsStampOverridesJobStatic()
+    {
+        // WelcomeMailer declares `public static $maxAttempts = 3`.
+        $message = $this->makeMessage([
+            'class' => [WelcomeMailer::class, 'welcome'],
+            'data' => ['id' => 7],
+            'metadata' => [
+                'stamps' => [
+                    (new MaxAttemptsStamp(7))->toArray(),
+                ],
+            ],
+        ]);
+
+        $this->assertSame(7, $message->getMaxAttempts());
+    }
+
+    /**
+     * Test that corrupt stamp rows degrade to the job static property.
+     *
+     * @return void
+     */
+    public function testGetMaxAttemptsFallsBackToJobStaticForCorruptStamp()
+    {
+        $message = $this->makeMessage([
+            'class' => [WelcomeMailer::class, 'welcome'],
+            'data' => ['id' => 7],
+            'metadata' => [
+                'stamps' => [
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 0],
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 'seven'],
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1],
+                ],
+            ],
+        ]);
+
+        $this->assertSame(3, $message->getMaxAttempts());
+    }
+
+    /**
+     * Test that the last valid stamp wins and a later corrupt row does not erase it.
+     *
+     * @return void
+     */
+    public function testGetMaxAttemptsUsesLastValidStamp()
+    {
+        $message = $this->makeMessage([
+            'class' => [WelcomeMailer::class, 'welcome'],
+            'data' => ['id' => 7],
+            'metadata' => [
+                'stamps' => [
+                    (new MaxAttemptsStamp(7))->toArray(),
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => -1],
+                    (new MaxAttemptsStamp(9))->toArray(),
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 'nope'],
+                ],
+            ],
+        ]);
+
+        $this->assertSame(9, $message->getMaxAttempts());
+    }
+
+    /**
+     * @param array<string, mixed> $parsedBody
+     */
+    protected function makeMessage(array $parsedBody): Message
+    {
+        $context = (new NullConnectionFactory())->createContext();
+
+        return new Message(new NullMessage((string)json_encode($parsedBody)), $context);
     }
 
     /**

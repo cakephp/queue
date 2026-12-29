@@ -16,7 +16,7 @@ declare(strict_types=1);
  */
 namespace Cake\Queue\Bus;
 
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
 use Cake\Event\EventListenerInterface;
 use Cake\Event\EventManagerInterface;
 use Cake\Queue\Bus\Middleware\HandlerMiddleware;
@@ -115,6 +115,9 @@ class BusFactory
      * class names and factory closures resolve to new instances: prebuilt
      * middleware instances are reused as is, so keep them stateless.
      *
+     * @internal Dispatch through `QueueManager::push()`: this entry point is
+     *  used by the queue manager and skips job attribute resolution for
+     *  config, queue, delay, expires, and priority.
      * @param string $configName Queue config name.
      * @return \Cake\Queue\Bus\MessageBus
      */
@@ -188,6 +191,7 @@ class BusFactory
                 } catch (Throwable) {
                     $events = null;
                 }
+
                 if ($events instanceof EventManagerInterface) {
                     $events->on($listener);
                 }
@@ -294,14 +298,15 @@ class BusFactory
             }
 
             if (is_string($middleware)) {
-                if ($container instanceof ContainerInterface && $container->has($middleware)) {
+                $middlewareClass = $middleware;
+                if ($container instanceof ContainerInterface && $container->has($middlewareClass)) {
                     try {
-                        $middleware = $container->get($middleware);
+                        $middleware = $container->get($middlewareClass);
                     } catch (Throwable $containerError) {
                         throw new InvalidArgumentException(
                             sprintf(
                                 'Bus middleware `%s` could not be resolved: %s',
-                                $middleware,
+                                $middlewareClass,
                                 $containerError->getMessage(),
                             ),
                             (int)$containerError->getCode(),
@@ -309,14 +314,14 @@ class BusFactory
                         );
                     }
                 } else {
-                    if (!class_exists($middleware)) {
+                    if (!class_exists($middlewareClass)) {
                         throw new InvalidArgumentException(sprintf(
                             'Bus middleware `%s` could not be resolved.',
-                            $middleware,
+                            $middlewareClass,
                         ));
                     }
 
-                    $middleware = static::resolveMiddleware($middleware, $container);
+                    $middleware = static::resolveMiddleware($middlewareClass, $container);
                 }
             }
 
@@ -343,7 +348,7 @@ class BusFactory
      * from the container, everything else is instantiated directly.
      *
      * @param class-string $class Middleware class name.
-     * @param \Cake\Core\ContainerInterface|null $container Container instance or null.
+     * @param \Cake\Container\ContainerInterface|null $container Container instance or null.
      * @return mixed Resolved middleware instance.
      */
     protected static function resolveMiddleware(string $class, ?ContainerInterface $container): mixed
