@@ -19,6 +19,8 @@ namespace Cake\Queue\Job;
 use ArrayAccess;
 use Cake\Container\ContainerInterface;
 use Cake\Queue\Attribute\JobAttributeReader;
+use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
+use Cake\Queue\Bus\StampParser;
 use Cake\Queue\Dto\DtoManager;
 use Cake\Utility\Hash;
 use Closure;
@@ -258,7 +260,8 @@ class Message implements JsonSerializable
     }
 
     /**
-     * The maximum number of attempts allowed by the job.
+     * The maximum number of attempts allowed for this message.
+     * A stamped budget wins over the job static property.
      *
      * Resolves the `MaxAttempts` attribute first, then the static `$maxAttempts`
      * property for backwards compatibility.
@@ -266,6 +269,11 @@ class Message implements JsonSerializable
     public function getMaxAttempts(): ?int
     {
         $target = $this->getTarget();
+
+        $stamp = StampParser::lastFromBody($this->parsedBody, MaxAttemptsStamp::class);
+        if ($stamp instanceof MaxAttemptsStamp) {
+            return $stamp->getMaxAttempts();
+        }
 
         $class = $target[0];
 

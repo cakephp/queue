@@ -101,7 +101,7 @@ class WorkerCommand extends Command
         ]);
         $parser->addOption('max-attempts', [
             'help' => 'Maximum number of times each job will be attempted.'
-                . ' Maximum attempts defined on a job will override this value.',
+                . ' A per-message MaxAttemptsStamp and maximum attempts defined on a job will override this value.',
             'default' => null,
             'short' => 'a',
         ]);
@@ -184,7 +184,7 @@ class WorkerCommand extends Command
         }
 
         if (!is_subclass_of($processorClass, InteropProcessor::class)) {
-            $this->io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
+            $this->io->error(sprintf('Processor class %s must implement %s', $processorClass, InteropProcessor::class));
             $this->abort();
         }
 
@@ -203,7 +203,7 @@ class WorkerCommand extends Command
             }
 
             if (!$processor instanceof InteropProcessor) {
-                $this->io->error(sprintf('Processor class %s must implement Interop\Queue\Processor', $processorClass));
+                $this->io->error(sprintf('Processor class %s must implement %s', $processorClass, InteropProcessor::class));
                 $this->abort();
             }
 
@@ -281,8 +281,9 @@ class WorkerCommand extends Command
 
         if (!is_subclass_of($listenerClass, EventListenerInterface::class)) {
             $this->io->error(sprintf(
-                'Listener class %s must implement Cake\Event\EventListenerInterface',
+                'Listener class %s must implement %s',
                 $listenerClass,
+                EventListenerInterface::class,
             ));
             $this->abort();
         }
@@ -313,8 +314,9 @@ class WorkerCommand extends Command
 
         if (!$listener instanceof EventListenerInterface) {
             $this->io->error(sprintf(
-                'Listener class %s must implement Cake\Event\EventListenerInterface',
+                'Listener class %s must implement %s',
                 $listenerClass,
+                EventListenerInterface::class,
             ));
             $this->abort();
         }

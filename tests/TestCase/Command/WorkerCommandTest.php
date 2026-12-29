@@ -446,7 +446,7 @@ class WorkerCommandTest extends TestCase
 
         $this->exec('queue worker --max-runtime=0');
 
-        $this->assertErrorContains('Processor class stdClass must implement Interop\Queue\Processor');
+        $this->assertErrorContains('Processor class stdClass must implement ' . InteropProcessor::class);
     }
 
     /**

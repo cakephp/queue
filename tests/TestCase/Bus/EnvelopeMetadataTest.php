@@ -21,6 +21,7 @@ use ArrayObject;
 use Cake\Queue\Bus\Envelope;
 use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\JobMessageStamp;
+use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
 use Cake\Queue\Bus\Stamp\SentStamp;
 use Cake\Queue\Job\Message;
@@ -86,6 +87,53 @@ class EnvelopeMetadataTest extends TestCase
     public function testToMetadataArrayEmpty(): void
     {
         $this->assertSame([], (new Envelope(new TestMessage('hello')))->toMetadataArray());
+    }
+
+    public function testToMetadataArrayWritesMaxAttemptsStamp(): void
+    {
+        $envelope = new Envelope(new TestMessage('hello'), [
+            new MaxAttemptsStamp(5),
+        ]);
+
+        $this->assertSame(
+            [
+                'stamps' => [
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 5],
+                ],
+            ],
+            $envelope->toMetadataArray(),
+        );
+    }
+
+    public function testFromTransportBodyRestoresMaxAttemptsStampWithoutRegistration(): void
+    {
+        $envelope = Envelope::fromTransportBody([
+            'data' => ['id' => 1],
+            'metadata' => [
+                'stamps' => [
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 5],
+                ],
+            ],
+        ]);
+
+        $stamp = $envelope->getLastStamp(MaxAttemptsStamp::class);
+        $this->assertInstanceOf(MaxAttemptsStamp::class, $stamp);
+        $this->assertSame(5, $stamp->getMaxAttempts());
+    }
+
+    public function testFromTransportBodySkipsCorruptMaxAttemptsStampRows(): void
+    {
+        $envelope = Envelope::fromTransportBody([
+            'data' => ['id' => 1],
+            'metadata' => [
+                'stamps' => [
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => 0],
+                    ['type' => 'MaxAttemptsStamp', 'v' => 1, 'maxAttempts' => '5'],
+                ],
+            ],
+        ]);
+
+        $this->assertSame([], $envelope->getStamps());
     }
 
     public function testFromTransportBodyDropsReceivedStamp(): void
@@ -229,6 +277,14 @@ class EnvelopeMetadataTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         Envelope::resolveStampTypes(['ReceivedStamp' => TenantStamp::class]);
+    }
+
+    public function testResolveStampTypesRejectsMaxAttemptsStampCollision(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('collides with a core stamp type');
+
+        Envelope::resolveStampTypes(['MaxAttemptsStamp' => TenantStamp::class]);
     }
 
     public function testResolveStampTypesRejectsNonStampClass(): void

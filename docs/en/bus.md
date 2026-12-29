@@ -234,7 +234,9 @@ new readers and old writers interoperable.
 
 Core ships only machinery stamps (`ReceivedStamp`, `HandledStamp`,
 `JobMessageStamp`, `SentStamp`, `SkippedAsDuplicateStamp`) that its own
-transport code produces or reads.
+transport code produces or reads. The one sendable exception is
+`MaxAttemptsStamp`, which carries a per-message attempt budget to the
+attempt-limiting transport code (see the core stamps reference below).
 Everything domain-specific is an app stamp. Register the mapping per queue:
 
 ```php
@@ -378,3 +380,13 @@ terminal `HandlerMiddleware` (default) or `ProcessorAdapterMiddleware` (custom
 - `JobMessageStamp` (in-memory): carries the live job message and queue
   context; attached by `BusProcessor` and required by both terminals. Never
   serialized: it holds no wire representation by design.
+- `MaxAttemptsStamp` (sendable): carries a per-message attempt budget,
+  written to `metadata.stamps` on dispatch (via the `stamps` push option
+  or a dispatch middleware) and read back on consume through
+  `Message::getMaxAttempts()`. The value is the total number of attempts
+  allowed for the message, including the first one, and must be at least
+  1. Precedence in `LimitAttemptsExtension`: this stamp, then the job
+  class static `$maxAttempts`, then the worker `--max-attempts` option.
+  Because the row travels in the message body, the budget survives retry
+  clones and failed-job storage/requeue unchanged. The type name is
+  registered by core, so no `stampTypes` entry is needed.

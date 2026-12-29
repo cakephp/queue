@@ -17,13 +17,7 @@ declare(strict_types=1);
 namespace Cake\Queue\Bus;
 
 use ArrayObject;
-use Cake\Queue\Bus\Stamp\HandledStamp;
-use Cake\Queue\Bus\Stamp\JobMessageStamp;
-use Cake\Queue\Bus\Stamp\ReceivedStamp;
-use Cake\Queue\Bus\Stamp\SentStamp;
-use Cake\Queue\Bus\Stamp\SkippedAsDuplicateStamp;
 use InvalidArgumentException;
-use Throwable;
 
 /**
  * Immutable message wrapper carrying the payload plus typed stamps.
@@ -262,17 +256,13 @@ final class Envelope
      * them and the parser drops their rows — but their names stay reserved
      * so app-defined types cannot reuse them.
      *
+     * `MaxAttemptsStamp` is the sendable exception.
+     *
      * @return array<string, class-string<\Cake\Queue\Bus\StampInterface>>
      */
     public static function coreStampTypes(): array
     {
-        return [
-            'ReceivedStamp' => ReceivedStamp::class,
-            'HandledStamp' => HandledStamp::class,
-            'JobMessageStamp' => JobMessageStamp::class,
-            'SentStamp' => SentStamp::class,
-            'SkippedAsDuplicateStamp' => SkippedAsDuplicateStamp::class,
-        ];
+        return StampParser::coreTypes();
     }
 
     /**
@@ -288,43 +278,7 @@ final class Envelope
      */
     public static function resolveStampTypes(array $customTypes): array
     {
-        $coreTypes = self::coreStampTypes();
-        foreach ($customTypes as $type => $class) {
-            if (!is_string($type) || $type === '' || !is_string($class) || !class_exists($class)) {
-                throw new InvalidArgumentException(sprintf(
-                    'Stamp type `%s` must map to an existing class-string, `%s` given.',
-                    is_string($type) ? $type : get_debug_type($type),
-                    is_string($class) ? $class : get_debug_type($class),
-                ));
-            }
-
-            $coreClass = $coreTypes[$type] ?? null;
-            if ($coreClass !== $class && is_subclass_of($class, NonSendableStampInterface::class, true)) {
-                throw new InvalidArgumentException(sprintf(
-                    'Stamp type `%s` must not map to in-memory `%s`: it never leaves the process.',
-                    $type,
-                    $class,
-                ));
-            }
-
-            if (!is_subclass_of($class, StampInterface::class, true)) {
-                throw new InvalidArgumentException(sprintf(
-                    'Stamp type `%s` must implement `%s`, `%s` given.',
-                    $type,
-                    StampInterface::class,
-                    $class,
-                ));
-            }
-
-            if (array_key_exists($type, $coreTypes) && $coreTypes[$type] !== $class) {
-                throw new InvalidArgumentException(sprintf(
-                    'Stamp type `%s` collides with a core stamp type.',
-                    $type,
-                ));
-            }
-        }
-
-        return [...$coreTypes, ...$customTypes];
+        return StampParser::resolveTypes($customTypes);
     }
 
     /**
@@ -391,49 +345,8 @@ final class Envelope
             $metadata = [];
         }
 
-        $stamps = [];
-        $rows = $metadata['stamps'] ?? [];
-        if (is_array($rows)) {
-            foreach ($rows as $row) {
-                if (!is_array($row)) {
-                    continue;
-                }
-
-                $stamp = self::stampFromArray($row, $types);
-                if ($stamp instanceof StampInterface) {
-                    $stamps[] = $stamp;
-                }
-            }
-        }
+        $stamps = StampParser::parseRows($metadata['stamps'] ?? [], $types);
 
         return new self(new ArrayObject($data), $stamps);
-    }
-
-    /**
-     * Rebuild one stamp from a serialized row.
-     *
-     * Unknown `type` values, `NonSendable` types and corrupt rows degrade to
-     * `null` (skip).
-     *
-     * @param array<string, mixed> $row Serialized stamp row.
-     * @param array<string, class-string<\Cake\Queue\Bus\StampInterface>> $types Type map.
-     */
-    private static function stampFromArray(array $row, array $types): ?StampInterface
-    {
-        $type = $row['type'] ?? null;
-        if (!is_string($type)) {
-            return null;
-        }
-
-        $class = $types[$type] ?? null;
-        if ($class === null || is_subclass_of($class, NonSendableStampInterface::class, true)) {
-            return null;
-        }
-
-        try {
-            return $class::fromArray($row);
-        } catch (Throwable) {
-            return null;
-        }
     }
 }
