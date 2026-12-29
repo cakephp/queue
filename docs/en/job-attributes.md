@@ -175,7 +175,8 @@ requires `uniqueCache` in the resolved queue config.
 `Message::getMaxAttempts()`, so it also applies to messages produced by
 other means. There is no per-dispatch push option for it: the limit is a
 class level setting, with the worker `--max-attempts` option as the
-fallback default.
+fallback default. A per-message `MaxAttemptsStamp` carried on the
+message wins over both the attribute and the static property.
 
 ## Requeued failed jobs
 

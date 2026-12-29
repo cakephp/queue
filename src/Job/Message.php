@@ -261,10 +261,10 @@ class Message implements JsonSerializable
 
     /**
      * The maximum number of attempts allowed for this message.
-     * A stamped budget wins over the job static property.
+     * A stamped budget wins over the job class declaration.
      *
-     * Resolves the `MaxAttempts` attribute first, then the static `$maxAttempts`
-     * property for backwards compatibility.
+     * Resolves the stamp first, then the `MaxAttempts` attribute or the
+     * static `$maxAttempts` property through `JobAttributeReader`.
      */
     public function getMaxAttempts(): ?int
     {

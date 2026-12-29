@@ -25,6 +25,7 @@ use Cake\Queue\Attribute\MaxAttempts;
 use Cake\Queue\Attribute\Priority;
 use Cake\Queue\Attribute\Queue;
 use Cake\Queue\Attribute\ShouldBeUnique;
+use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Job\Message;
 use Cake\Queue\QueueManager;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
@@ -221,6 +222,23 @@ class JobAttributeTest extends TestCase
     {
         $message = $this->messageFor(LogToDebugJob::class);
         $this->assertNull($message->getMaxAttempts());
+    }
+
+    public function testMessageGetMaxAttemptsStampPrefersStampOverAttribute(): void
+    {
+        $factory = new NullConnectionFactory();
+        $message = new Message(
+            new NullMessage((string)json_encode([
+                'class' => [AttributeFullJob::class, 'execute'],
+                'data' => ['id' => 1],
+                'metadata' => [
+                    'stamps' => [(new MaxAttemptsStamp(2))->toArray()],
+                ],
+            ])),
+            $factory->createContext(),
+        );
+
+        $this->assertSame(2, $message->getMaxAttempts());
     }
 
     public function testPushUsesQueueAttributeWhenOptionMissing(): void

@@ -16,7 +16,7 @@ The plugin also registers `bin/cake worker` as an alias for the same command.
 - `--logger` or `-l`: CakePHP logger name. Used when running with verbose output.
 - `--max-jobs` or `-i`: stop after processing a number of jobs.
 - `--max-runtime` or `-r`: stop after running for a number of seconds.
-- `--max-attempts` or `-a`: maximum retry count for each job unless the job class static `$maxAttempts` overrides it. A per-message `MaxAttemptsStamp` overrides both (precedence: stamp, then job class, then this option).
+- `--max-attempts` or `-a`: maximum retry count for each job unless the job class declares one (the `MaxAttempts` attribute or the `$maxAttempts` static property). A per-message `MaxAttemptsStamp` overrides both (precedence: stamp, then job class, then this option).
 - `--verbose` or `-v`: enable verbose output through the selected logger.
 
 ## How Workers Are Built
