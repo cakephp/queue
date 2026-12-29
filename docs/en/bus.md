@@ -230,9 +230,11 @@ new readers and old writers interoperable.
 
 Core ships only machinery stamps (`ReceivedStamp`, `HandledStamp`,
 `JobMessageStamp`, `SentStamp`, `SkippedAsDuplicateStamp`) that its own
-transport code produces or reads. The one sendable exception is
-`MaxAttemptsStamp`, which carries a per-message attempt budget to the
-attempt-limiting transport code (see the core stamps reference below).
+transport code produces or reads. The sendable exceptions are
+`MaxAttemptsStamp` (per-message attempt budget) and `TimeoutStamp` /
+`RejectOnTimeoutStamp` (per-message execution timeout), read by the
+attempt-limiting and timeout transport extensions (see the core stamps
+reference below).
 Everything domain-specific is an app stamp. Register the mapping per queue:
 
 ```php
@@ -386,3 +388,15 @@ terminal `HandlerMiddleware` (default) or `ProcessorAdapterMiddleware` (custom
   Because the row travels in the message body, the budget survives retry
   clones and failed-job storage/requeue unchanged. The type name is
   registered by core, so no `stampTypes` entry is needed.
+- `TimeoutStamp` (sendable): carries a per-message execution timeout in
+  seconds (at least 1), written to `metadata.stamps` on dispatch (via the
+  `timeout` push option, the `stamps` option, or a dispatch middleware)
+  and read back on consume through `Message::getTimeout()`. Precedence in
+  `TimeoutExtension`: this stamp, then the job class static `$timeout`,
+  then the worker `--job-timeout` option. No value anywhere means no timeout
+  is armed. The type name is registered by core.
+- `RejectOnTimeoutStamp` (sendable): carries whether an expired timeout is
+  terminal for the message (reject instead of requeue). Read back through
+  `Message::getRejectOnTimeout()`; precedence mirrors `TimeoutStamp` over
+  the job class static `$rejectOnTimeout`, defaulting to `false`. The type
+  name is registered by core.

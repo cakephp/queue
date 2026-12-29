@@ -20,8 +20,10 @@ use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\JobMessageStamp;
 use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
 use Cake\Queue\Bus\Stamp\SentStamp;
 use Cake\Queue\Bus\Stamp\SkippedAsDuplicateStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use InvalidArgumentException;
 use Throwable;
 
@@ -46,6 +48,8 @@ final class StampParser
             'SentStamp' => SentStamp::class,
             'SkippedAsDuplicateStamp' => SkippedAsDuplicateStamp::class,
             'MaxAttemptsStamp' => MaxAttemptsStamp::class,
+            'TimeoutStamp' => TimeoutStamp::class,
+            'RejectOnTimeoutStamp' => RejectOnTimeoutStamp::class,
         ];
     }
 

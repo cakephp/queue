@@ -18,6 +18,7 @@ namespace Cake\Queue\Test\TestCase\Client;
 
 use Cake\Event\EventInterface;
 use Cake\Queue\Client\EnqueueClient;
+use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\QueueManager;
 use Cake\TestSuite\TestCase;
 use Enqueue\Client\DriverInterface;
@@ -32,6 +33,7 @@ use InvalidArgumentException;
 use JsonSerializable;
 use LogicException;
 use Psr\Container\ContainerInterface;
+use ReflectionMethod;
 use ReflectionProperty;
 use RuntimeException;
 use stdClass;
@@ -57,6 +59,42 @@ class EnqueueClientTest extends TestCase
         $this->assertNotEmpty($client->getDriver()->getConfig()->getRouterProcessor());
         $client->setupBroker();
         $this->assertTrue(true);
+    }
+
+    public function testStaticTimeoutExtensionIsDroppedWhenRuntimeChainHasOne(): void
+    {
+        $client = new EnqueueClient([
+            'transport' => 'null:',
+            'client' => true,
+            'extensions' => ['timeout_extension' => true, 'timeout' => 30],
+        ]);
+        $client->setupBroker();
+
+        $countStaticTimeout = static function () use ($client): int {
+            $chainProperty = new ReflectionProperty($client->getQueueConsumer(), 'staticExtension');
+            $chain = $chainProperty->getValue($client->getQueueConsumer());
+            $bucketProperty = new ReflectionProperty($chain, 'messageReceivedExtensions');
+            $count = 0;
+            foreach ($bucketProperty->getValue($chain) as $item) {
+                if ($item instanceof TimeoutExtension) {
+                    $count++;
+                }
+            }
+
+            return $count;
+        };
+
+        $this->assertSame(1, $countStaticTimeout());
+
+        $contains = new ReflectionMethod($client, 'chainContainsTimeoutExtension');
+        $this->assertTrue($contains->invoke($client, new TimeoutExtension()));
+        $this->assertTrue($contains->invoke($client, new ChainExtension([new TimeoutExtension()])));
+        $this->assertFalse($contains->invoke($client, new ChainExtension([new LimitConsumedMessagesExtension(1)])));
+
+        $drop = new ReflectionMethod($client, 'dropStaticTimeoutExtension');
+        $drop->invoke($client);
+
+        $this->assertSame(0, $countStaticTimeout());
     }
 
     public function testBindTopicAndCommand(): void

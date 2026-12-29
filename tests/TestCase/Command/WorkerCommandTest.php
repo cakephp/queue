@@ -26,6 +26,7 @@ use Cake\Core\ContainerInterface;
 use Cake\Event\EventListenerInterface;
 use Cake\Log\Log;
 use Cake\Queue\Bus\BusProcessor;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
 use Cake\Queue\Command\WorkerCommand;
 use Cake\Queue\QueueManager;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
@@ -41,6 +42,7 @@ use TestApp\Bus\RecordingListener;
 use TestApp\Job\LogToDebugJob;
 use TestApp\Job\LogToDebugWithServiceJob;
 use TestApp\Job\RequeueJob;
+use TestApp\Job\SleepJob;
 use TestApp\NeedsArgListener;
 use TestApp\Queue\TestCustomProcessor;
 use TestApp\Queue\UnresolvableProcessor;
@@ -298,6 +300,40 @@ class WorkerCommandTest extends TestCase
         $this->exec('queue worker --max-attempts=3 --max-jobs=1 --logger=debug --verbose');
 
         $this->assertDebugLogContainsExactly('RequeueJob is requeueing', 3);
+    }
+
+    /**
+     * Test job-timeout option
+     */
+    #[RunInSeparateProcess]
+    public function testQueueProcessesJobWithJobTimeout()
+    {
+        if (!extension_loaded('pcntl')) {
+            $this->markTestSkipped('The pcntl extension is required for job timeout tests.');
+        }
+
+        $config = [
+            'queue' => 'default',
+            'url' => 'file:///' . TMP . DS . 'queue',
+            'receiveTimeout' => 100,
+        ];
+        Configure::write('Queue', ['default' => $config]);
+
+        Log::setConfig('debug', [
+            'className' => 'Array',
+            'levels' => ['debug'],
+        ]);
+
+        QueueManager::setConfig('default', $config);
+        QueueManager::push(SleepJob::class, ['sleep' => 5], [
+            'stamps' => [new RejectOnTimeoutStamp(true)],
+        ]);
+        QueueManager::drop('default');
+
+        $this->exec('queue worker --job-timeout=1 --max-jobs=1 --logger=debug --verbose');
+
+        $this->assertDebugLogContainsExactly('SleepJob is sleeping', 1);
+        $this->assertDebugLogContainsExactly('SleepJob finished', 0);
     }
 
     /**

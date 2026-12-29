@@ -23,7 +23,9 @@ use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\JobMessageStamp;
 use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
 use Cake\Queue\Bus\Stamp\SentStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Job\Message;
 use Cake\TestSuite\TestCase;
 use Enqueue\Null\NullConnectionFactory;
@@ -119,6 +121,27 @@ class EnvelopeMetadataTest extends TestCase
         $stamp = $envelope->getLastStamp(MaxAttemptsStamp::class);
         $this->assertInstanceOf(MaxAttemptsStamp::class, $stamp);
         $this->assertSame(5, $stamp->getMaxAttempts());
+    }
+
+    public function testTimeoutStampsRoundTripWithoutRegistration(): void
+    {
+        $envelope = new Envelope(new TestMessage('hello'), [
+            new TimeoutStamp(5),
+            new RejectOnTimeoutStamp(false),
+        ]);
+
+        $parsed = Envelope::fromTransportBody([
+            'data' => ['id' => 1],
+            'metadata' => $envelope->toMetadataArray(),
+        ]);
+
+        $timeout = $parsed->getLastStamp(TimeoutStamp::class);
+        $this->assertInstanceOf(TimeoutStamp::class, $timeout);
+        $this->assertSame(5, $timeout->getTimeout());
+
+        $rejectOnTimeout = $parsed->getLastStamp(RejectOnTimeoutStamp::class);
+        $this->assertInstanceOf(RejectOnTimeoutStamp::class, $rejectOnTimeout);
+        $this->assertFalse($rejectOnTimeout->isRejectOnTimeout());
     }
 
     public function testFromTransportBodySkipsCorruptMaxAttemptsStampRows(): void
@@ -285,6 +308,14 @@ class EnvelopeMetadataTest extends TestCase
         $this->expectExceptionMessage('collides with a core stamp type');
 
         Envelope::resolveStampTypes(['MaxAttemptsStamp' => TenantStamp::class]);
+    }
+
+    public function testResolveStampTypesRejectsTimeoutStampCollision(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('collides with a core stamp type');
+
+        Envelope::resolveStampTypes(['TimeoutStamp' => TenantStamp::class]);
     }
 
     public function testResolveStampTypesRejectsNonStampClass(): void
