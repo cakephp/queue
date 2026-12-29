@@ -15,17 +15,25 @@ use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Consumption\LimitAttemptsExtension;
 use Cake\Queue\Consumption\LimitConsumedMessagesExtension;
 use Cake\Queue\Consumption\TimeoutExtension;
+use Cake\Queue\Job\JobTimeoutException;
 use Cake\Queue\QueueManager;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Closure;
 use Enqueue\Consumption\ChainExtension;
+use Enqueue\Consumption\Context\MessageReceived;
 use Enqueue\Consumption\Context\Start;
 use Enqueue\Null\NullConnectionFactory;
+use Enqueue\Null\NullMessage;
+use Interop\Queue\Consumer;
+use Interop\Queue\Processor as InteropProcessor;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\BeforeClass;
 use Psr\Log\NullLogger;
+use ReflectionMethod;
+use ReflectionProperty;
+use TestApp\Job\CatchTimeoutSleepJob;
 use TestApp\Job\SleepJob;
 use TestApp\Job\SleepOnceJob;
 use TestApp\Job\StaticTimeoutJob;
@@ -256,6 +264,77 @@ class TimeoutExtensionTest extends TestCase
         $this->assertFileDoesNotExist($done);
 
         @unlink($marker);
+    }
+
+    public function testHandleTimeoutThrowsJobTimeoutException(): void
+    {
+        $extension = new TimeoutExtension();
+
+        try {
+            $extension->handleTimeout(14);
+            $this->fail('handleTimeout must throw JobTimeoutException.');
+        } catch (JobTimeoutException $jobTimeoutException) {
+            $this->assertSame('Job timed out after 0 seconds.', $jobTimeoutException->getMessage());
+            $this->assertSame(0, $jobTimeoutException->getTimeout());
+        }
+    }
+
+    public function testSwallowedTimeoutIsStillRejectedWhenRejectOnTimeout(): void
+    {
+        $this->skipIfNoPcntl();
+        $consume = $this->setupQueue();
+
+        QueueManager::push(CatchTimeoutSleepJob::class, ['sleep' => 5], [
+            'stamps' => [new TimeoutStamp(1), new RejectOnTimeoutStamp(true), new MaxAttemptsStamp(3)],
+        ]);
+
+        $startedAt = microtime(true);
+        $consume();
+        $elapsed = microtime(true) - $startedAt;
+
+        $this->assertLessThan(4.0, $elapsed);
+        $this->assertDebugLogContainsExactly('CatchTimeoutSleepJob is sleeping', 1);
+        $this->assertDebugLogContainsExactly('CatchTimeoutSleepJob caught timeout', 1);
+        $this->assertDebugLogContainsExactly('CatchTimeoutSleepJob finished', 0);
+        $this->assertEventFired('Consumption.TimeoutExtension.failed');
+    }
+
+    public function testOnMessageReceivedIgnoresCorruptMessage(): void
+    {
+        $this->skipIfNoPcntl();
+
+        $context = (new NullConnectionFactory())->createContext();
+        $received = new MessageReceived(
+            $context,
+            $this->createStub(Consumer::class),
+            new NullMessage('broken'),
+            $this->createStub(InteropProcessor::class),
+            0,
+            new NullLogger(),
+        );
+
+        $extension = new TimeoutExtension(1);
+        $extension->onMessageReceived($received);
+
+        $this->assertSame(SIG_DFL, pcntl_signal_get_handler(SIGALRM));
+    }
+
+    public function testUnavailableLogIsEmittedOnce(): void
+    {
+        Log::setConfig('debug', [
+            'className' => 'Array',
+            'levels' => ['debug'],
+        ]);
+
+        $extension = new TimeoutExtension(1);
+        $logger = new ReflectionProperty(TimeoutExtension::class, 'logger');
+        $logger->setValue($extension, Log::engine('debug'));
+
+        $method = new ReflectionMethod(TimeoutExtension::class, 'logUnavailableOnce');
+        $method->invoke($extension);
+        $method->invoke($extension);
+
+        $this->assertDebugLogContainsExactly('[TimeoutExtension] pcntl is not available; job timeouts are disabled.', 1);
     }
 
     public function testExtensionStaysInertWithoutPcntl(): void
