@@ -171,6 +171,16 @@ class EnqueueClientConfigTest extends TestCase
         ]);
     }
 
+    public function testNormalizeExtensionsAcceptsDigitStringTimeout(): void
+    {
+        $normalized = EnqueueClientConfig::normalize([
+            'transport' => 'null:',
+            'extensions' => ['timeout' => '30'],
+        ]);
+
+        $this->assertSame(30, $normalized['extensions']['timeout']);
+    }
+
     public function testNormalizeExtensionsRejectsUnrecognizedValue(): void
     {
         $this->expectException(InvalidArgumentException::class);
