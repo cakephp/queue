@@ -636,7 +636,7 @@ class QueueManagerTest extends TestCase
         QueueManager::push(UniqueJob::class, [], ['config' => 'test']);
         QueueManager::push(UniqueJob::class, [], ['config' => 'test']);
 
-        $this->assertDebugLogContainsExactly('An identical instance of TestApp\Job\UniqueJob already exists on the queue. This push will be ignored.', 1);
+        $this->assertDebugLogContainsExactly('An identical instance of ' . UniqueJob::class . ' already exists on the queue. This push will be ignored.', 1);
 
         Log::drop('debug');
     }

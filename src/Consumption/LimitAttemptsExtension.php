@@ -23,7 +23,7 @@ class LimitAttemptsExtension implements MessageResultExtensionInterface
     public const ATTEMPTS_PROPERTY = 'attempts';
 
     /**
-     * @param int|null $maxAttempts The maximum number of times a job may be attempted. $maxAttempts defined on a Job will override this value.
+     * @param int|null $maxAttempts Fallback maximum attempts when neither stamp nor job defines one.
      */
     public function __construct(
         protected readonly ?int $maxAttempts = null,

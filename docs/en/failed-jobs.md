@@ -2,8 +2,9 @@
 
 By default, jobs that throw exceptions are requeued indefinitely. A job is treated as failed only when it returns `Processor::REQUEUE` or throws an exception and no retry attempts remain.
 
-Retry limits can come from:
+Retry limits can come from, in precedence order:
 
+- The per-message `MaxAttemptsStamp` carried in `metadata.stamps`.
 - The job class property `public static $maxAttempts`.
 - The worker command option `--max-attempts`.
 
