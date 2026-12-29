@@ -46,6 +46,7 @@ use TestApp\Job\AttributeParentStaticMixedJob;
 use TestApp\Job\AttributeQueueJob;
 use TestApp\Job\AttributeStaticMixJob;
 use TestApp\Job\AttributeUniqueJob;
+use TestApp\Job\AttributeZeroTimeoutJob;
 use TestApp\Job\LogToDebugJob;
 use TestApp\Job\MaxAttemptsIsThreeJob;
 use TestApp\Job\UniqueJob;
@@ -291,6 +292,14 @@ class JobAttributeTest extends TestCase
         $message = $this->messageFor(AttributeParentStaticMixedJob::class);
         $this->assertSame(3, $message->getTimeout());
         $this->assertTrue($message->getRejectOnTimeout());
+    }
+
+    public function testMessageGetTimeoutZeroAttributeIsDeclaredZero(): void
+    {
+        $this->assertSame(0, JobAttributeReader::getTimeout(AttributeZeroTimeoutJob::class));
+
+        $message = $this->messageFor(AttributeZeroTimeoutJob::class);
+        $this->assertSame(0, $message->getTimeout());
     }
 
     public function testMessageGetTimeoutNullWhenNothingDeclared(): void

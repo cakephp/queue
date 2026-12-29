@@ -17,6 +17,7 @@ declare(strict_types=1);
 namespace Cake\Queue\Consumption;
 
 use Closure;
+
 use const SIG_DFL;
 use const SIGALRM;
 
