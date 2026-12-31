@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Cake\Queue\Test\TestCase\Bus;
 
+use Cake\Cache\Cache;
 use Cake\Core\ContainerInterface;
 use Cake\Queue\Bus\BusFactory;
 use Cake\Queue\Bus\Dispatch;
@@ -26,18 +27,28 @@ use Cake\Queue\Bus\Stamp\HandledStamp;
 use Cake\Queue\Bus\Stamp\JobMessageStamp;
 use Cake\Queue\Bus\Stamp\ReceivedStamp;
 use Cake\Queue\Consumption\LimitAttemptsExtension;
+use Cake\Queue\Consumption\LimitConsumedMessagesExtension;
 use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\Job\Message;
 use Cake\Queue\QueueManager;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Enqueue\Consumption\ChainExtension;
+use Enqueue\Consumption\Context\InitLogger;
+use Enqueue\Consumption\Context\MessageResult;
+use Enqueue\Consumption\Context\PostConsume;
+use Enqueue\Consumption\Context\PreConsume;
+use Enqueue\Consumption\Context\Start;
+use Enqueue\Consumption\Result;
 use Enqueue\Null\NullConnectionFactory;
 use Enqueue\Null\NullMessage;
+use Interop\Queue\Consumer;
 use Interop\Queue\Context;
 use Interop\Queue\Message as QueueMessage;
 use Interop\Queue\Processor as InteropProcessor;
+use Interop\Queue\SubscriptionConsumer as InteropSubscriptionConsumer;
 use InvalidArgumentException;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use ReflectionProperty;
 use RuntimeException;
@@ -49,7 +60,11 @@ use TestApp\Bus\PrivateConstructorMiddleware;
 use TestApp\Bus\RecordingListener;
 use TestApp\Bus\RecordingMiddleware;
 use TestApp\Bus\TenantStamp;
+use TestApp\Consumption\NoArgRecordingExtension;
+use TestApp\Consumption\PrivateConstructorExtension;
+use TestApp\Consumption\RecordingExtension;
 use TestApp\Job\LogToDebugJob;
+use TestApp\Job\UniqueJob;
 use TestApp\Queue\TestCustomProcessor;
 
 class BusFactoryTest extends TestCase
@@ -220,6 +235,73 @@ class BusFactoryTest extends TestCase
         $this->assertNotNull($attemptsAt);
         $this->assertLessThan($attemptsAt, $timeoutAt);
         $this->assertCount(1, array_filter($resultExtensions, static fn($item) => $item instanceof TimeoutExtension));
+    }
+
+    public function testConsumeExtensionsRejectsUserTimeoutExtensionDuplicatingBuiltIn(): void
+    {
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [new TimeoutExtension(99)],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('duplicates a built-in');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger(), 3, null, null, 30);
+    }
+
+    public function testConsumeExtensionsRejectsTimeoutExtensionClassStringDuplicatingBuiltIn(): void
+    {
+        QueueManager::setContainer(null);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [TimeoutExtension::class],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('duplicates a built-in');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger(), 3, null, null, 30);
+    }
+
+    public function testConsumeExtensionsRejectsUserLimitAttemptsDuplicatingBuiltIn(): void
+    {
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [new LimitAttemptsExtension(7)],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('duplicates a built-in');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger(), 3);
+    }
+
+    public function testConsumeExtensionsAppendsExtensionWhoseBuiltInIsAbsent(): void
+    {
+        $userLimit = new LimitConsumedMessagesExtension(5);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [$userLimit],
+        ]);
+
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger());
+
+        $preConsumeExtensions = (new ReflectionProperty($extension, 'preConsumeExtensions'))->getValue($extension);
+        $this->assertSame([$userLimit], $preConsumeExtensions);
+    }
+
+    public function testConsumeExtensionsRejectsExtensionWhoseBuiltInIsPresent(): void
+    {
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [new LimitConsumedMessagesExtension(5)],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('duplicates a built-in');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger(), null, 5);
     }
 
     public function testPrebuiltMiddlewareIsSharedWhileClassNamesResolveFresh(): void
@@ -543,6 +625,299 @@ class BusFactoryTest extends TestCase
         $this->assertInstanceOf(ChainExtension::class, $extension);
     }
 
+    public function testConsumeExtensionsKeepsBuiltInChainWithoutUserExtensions(): void
+    {
+        Cache::setConfig('testunique', ['className' => 'Array']);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            'uniqueCacheKey' => 'testunique',
+        ]);
+
+        try {
+            $workerLogger = new NullLogger();
+            $extension = BusFactory::consumeExtensions('bus-a', $workerLogger, 3, 10, 60);
+
+            $initLogger = new InitLogger(new NullLogger());
+            $extension->onInitLogger($initLogger);
+            $this->assertSame($workerLogger, $initLogger->getLogger());
+
+            $preConsume = $this->preConsumeContext();
+            $extension->onPreConsume($preConsume);
+            $this->assertFalse($preConsume->isExecutionInterrupted());
+
+            $postConsume = $this->postConsumeContext();
+            $extension->onPostConsume($postConsume);
+            $this->assertFalse($postConsume->isExecutionInterrupted());
+
+            $attemptsMessage = $this->queueMessage(LogToDebugJob::class);
+            $attemptsMessage->setProperty(LimitAttemptsExtension::ATTEMPTS_PROPERTY, 2);
+            $attemptsContext = $this->messageResultContext($attemptsMessage, Result::requeue());
+            $extension->onResult($attemptsContext);
+            $this->assertSame(Result::REJECT, (string)$attemptsContext->getResult());
+
+            $uniqueId = QueueManager::getUniqueId(UniqueJob::class, 'execute', ['id' => 1], null);
+            Cache::write($uniqueId, true, 'testunique');
+            $uniqueContext = $this->messageResultContext($this->queueMessage(UniqueJob::class, ['id' => 1]), Result::ack());
+            $extension->onResult($uniqueContext);
+            $this->assertNull(Cache::read($uniqueId, 'testunique'));
+
+            $byJobs = BusFactory::consumeExtensions('bus-a', new NullLogger(), null, 0, null);
+            $jobsPreConsume = $this->preConsumeContext();
+            $byJobs->onPreConsume($jobsPreConsume);
+            $this->assertTrue($jobsPreConsume->isExecutionInterrupted());
+            $jobsPostConsume = $this->postConsumeContext();
+            $byJobs->onPostConsume($jobsPostConsume);
+            $this->assertTrue($jobsPostConsume->isExecutionInterrupted());
+
+            $byTime = BusFactory::consumeExtensions('bus-a', new NullLogger(), null, null, 0);
+            $timePreConsume = $this->preConsumeContext();
+            $byTime->onPreConsume($timePreConsume);
+            $this->assertTrue($timePreConsume->isExecutionInterrupted());
+            $timePostConsume = $this->postConsumeContext();
+            $byTime->onPostConsume($timePostConsume);
+            $this->assertTrue($timePostConsume->isExecutionInterrupted());
+        } finally {
+            Cache::drop('testunique');
+        }
+    }
+
+    public function testConsumeExtensionsUsesPrebuiltInstanceAsIs(): void
+    {
+        $calls = [];
+        $prebuilt = new RecordingExtension('prebuilt', $calls);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [$prebuilt],
+        ]);
+
+        $this->assertSame([$prebuilt], QueueManager::getConfig('bus-a')[BusFactory::CONSUME_EXTENSIONS]);
+
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger());
+        $extension->onStart($this->startContext());
+
+        $this->assertSame(['prebuilt.start'], $calls);
+    }
+
+    public function testConsumeExtensionsResolvesClassStringFromContainer(): void
+    {
+        $calls = [];
+        $prepared = new RecordingExtension('container', $calls);
+        $container = $this->createStub(ContainerInterface::class);
+        $container->method('has')->willReturnMap([[RecordingExtension::class, true]]);
+        $container->method('get')->willReturnMap([[RecordingExtension::class, $prepared]]);
+        QueueManager::setContainer($container);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [RecordingExtension::class],
+        ]);
+
+        try {
+            $extension = BusFactory::consumeExtensions('bus-a', new NullLogger());
+            $extension->onStart($this->startContext());
+
+            $this->assertSame(['container.start'], $calls);
+        } finally {
+            QueueManager::setContainer(null);
+        }
+    }
+
+    public function testConsumeExtensionsInstantiatesNoArgClassString(): void
+    {
+        QueueManager::setContainer(null);
+        NoArgRecordingExtension::$started = [];
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [NoArgRecordingExtension::class],
+        ]);
+
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger());
+        $extension->onStart($this->startContext());
+
+        $this->assertSame(['stub.start'], NoArgRecordingExtension::$started);
+    }
+
+    public function testConsumeExtensionsClosureReceivesContainerConfigAndLogger(): void
+    {
+        $calls = [];
+        $returned = new RecordingExtension('closure', $calls);
+        $container = $this->createStub(ContainerInterface::class);
+        $logger = new NullLogger();
+        $seen = [];
+        QueueManager::setContainer($container);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [
+                static function (?ContainerInterface $seenContainer, string $configName, LoggerInterface $seenLogger) use (&$seen, $returned): RecordingExtension {
+                    $seen = [$seenContainer, $configName, $seenLogger];
+
+                    return $returned;
+                },
+            ],
+        ]);
+
+        try {
+            $extension = BusFactory::consumeExtensions('bus-a', $logger);
+            $extension->onStart($this->startContext());
+
+            $this->assertSame([$container, 'bus-a', $logger], $seen);
+            $this->assertSame(['closure.start'], $calls);
+        } finally {
+            QueueManager::setContainer(null);
+        }
+    }
+
+    public function testConsumeExtensionsClosureMayReturnClassString(): void
+    {
+        QueueManager::setContainer(null);
+        NoArgRecordingExtension::$started = [];
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [
+                static fn(): string => NoArgRecordingExtension::class,
+            ],
+        ]);
+
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger());
+        $extension->onStart($this->startContext());
+
+        $this->assertSame(['stub.start'], NoArgRecordingExtension::$started);
+    }
+
+    public function testConsumeExtensionsAppendsUserExtensionsAfterBuiltInsInConfigOrder(): void
+    {
+        $calls = [];
+        $first = new RecordingExtension('first', $calls);
+        $second = new RecordingExtension('second', $calls);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [$first, $second],
+        ]);
+
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger(), 1);
+
+        $message = $this->queueMessage(LogToDebugJob::class);
+        $message->setProperty(LimitAttemptsExtension::ATTEMPTS_PROPERTY, 0);
+        $resultContext = $this->messageResultContext($message, Result::requeue());
+        $extension->onResult($resultContext);
+
+        $this->assertSame(Result::REJECT, (string)$resultContext->getResult());
+
+        $extension->onStart($this->startContext());
+
+        $this->assertSame(
+            [
+                'first.result:' . Result::REJECT,
+                'second.result:' . Result::REJECT,
+                'first.start',
+                'second.start',
+            ],
+            $calls,
+        );
+    }
+
+    public function testConsumeExtensionsRejectsNonArrayConfig(): void
+    {
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => 'nope',
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must be a list of consumption extensions');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger());
+    }
+
+    public function testConsumeExtensionsRejectsUnknownClass(): void
+    {
+        QueueManager::setContainer(null);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => ['NonExistentExtension'],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('could not be resolved');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger());
+    }
+
+    public function testConsumeExtensionsRejectsClassWithRequiredArguments(): void
+    {
+        QueueManager::setContainer(null);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [RecordingExtension::class],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('could not be resolved');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger());
+    }
+
+    public function testConsumeExtensionsRejectsPrivateConstructorClass(): void
+    {
+        QueueManager::setContainer(null);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [PrivateConstructorExtension::class],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('could not be resolved');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger());
+    }
+
+    public function testConsumeExtensionsRejectsNonExtensionInstance(): void
+    {
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [new stdClass()],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must implement');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger());
+    }
+
+    public function testConsumeExtensionsRejectsNonExtensionClassString(): void
+    {
+        QueueManager::setContainer(null);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [stdClass::class],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must implement');
+
+        BusFactory::consumeExtensions('bus-a', new NullLogger());
+    }
+
+    public function testConsumeExtensionsAbortsCleanlyWhenContainerGetFails(): void
+    {
+        $container = $this->createStub(ContainerInterface::class);
+        $container->method('has')->willReturnMap([[NoArgRecordingExtension::class, true]]);
+        $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
+        QueueManager::setContainer($container);
+        QueueManager::setConfig('bus-a', [
+            'url' => 'null:',
+            BusFactory::CONSUME_EXTENSIONS => [NoArgRecordingExtension::class],
+        ]);
+
+        try {
+            $this->expectException(InvalidArgumentException::class);
+            $this->expectExceptionMessage('could not be resolved');
+
+            BusFactory::consumeExtensions('bus-a', new NullLogger());
+        } finally {
+            QueueManager::setContainer(null);
+        }
+    }
+
     public function testStampTypesMergesCoreAndCustom(): void
     {
         QueueManager::setConfig('bus-a', [
@@ -598,6 +973,46 @@ class BusFactoryTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         BusFactory::stampTypes('bus-a');
+    }
+
+    protected function startContext(): Start
+    {
+        $context = (new NullConnectionFactory())->createContext();
+
+        return new Start($context, new NullLogger(), [], 0, 0);
+    }
+
+    protected function preConsumeContext(): PreConsume
+    {
+        $context = (new NullConnectionFactory())->createContext();
+
+        return new PreConsume($context, $this->createStub(InteropSubscriptionConsumer::class), new NullLogger(), 0, 0, 0);
+    }
+
+    protected function postConsumeContext(): PostConsume
+    {
+        $context = (new NullConnectionFactory())->createContext();
+
+        return new PostConsume($context, $this->createStub(InteropSubscriptionConsumer::class), 1, 0, 0, new NullLogger());
+    }
+
+    protected function messageResultContext(QueueMessage $message, mixed $result): MessageResult
+    {
+        $context = (new NullConnectionFactory())->createContext();
+
+        return new MessageResult($context, $this->createStub(Consumer::class), $message, $result, 0, new NullLogger());
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    protected function queueMessage(string $class, array $data = []): NullMessage
+    {
+        return new NullMessage((string)json_encode([
+            'class' => [$class, 'execute'],
+            'data' => $data,
+            'requeueOptions' => ['config' => 'bus-a', 'priority' => null, 'queue' => 'default'],
+        ]));
     }
 
     protected function envelope(): Envelope

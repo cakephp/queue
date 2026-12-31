@@ -39,8 +39,6 @@ use Interop\Queue\Processor as InteropProcessor;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use ReflectionClass;
-use ReflectionMethod;
 use Throwable;
 
 /**
@@ -68,6 +66,11 @@ class BusFactory
      * Queue config key holding the consume-side user middleware list.
      */
     public const CONSUME_MIDDLEWARE = 'consumeMiddleware';
+
+    /**
+     * Queue config key holding the user consumption extension list.
+     */
+    public const CONSUME_EXTENSIONS = 'consumeExtensions';
 
     /**
      * Drop cached buses.
@@ -207,7 +210,12 @@ class BusFactory
      *
      * The assembly moved here verbatim from `WorkerCommand::getQueueExtension()`:
      * logger, attempt limiting with failed-job recording, optional consumption
-     * limits and unique-job cache release.
+     * limits and unique-job cache release. User extensions declared under
+     * the `consumeExtensions` connection config key are appended after the
+     * built-ins in config order. Declaring one whose class matches a
+     * built-in (subclasses included) fails loudly instead of duplicating
+     * or replacing it: built-ins are configured through this method's
+     * arguments and the worker options.
      *
      * @param string $configName Queue config name.
      * @param \Psr\Log\LoggerInterface $logger Logger instance.
@@ -270,6 +278,29 @@ class BusFactory
 
         if (isset($config['uniqueCacheKey'])) {
             $extensions[] = new RemoveUniqueJobIdFromCacheExtension($config['uniqueCacheKey']);
+        }
+
+        $userExtensions = ConsumptionExtensionResolver::resolveUserExtensions(
+            $configName,
+            static::CONSUME_EXTENSIONS,
+            $logger,
+        );
+        foreach ($userExtensions as $userExtension) {
+            foreach ($extensions as $builtIn) {
+                $builtInClass = $builtIn::class;
+                if ($userExtension instanceof $builtInClass) {
+                    throw new InvalidArgumentException(sprintf(
+                        'Queue config `%s.%s` may not declare `%s`: it duplicates a built-in consumption extension.',
+                        $configName,
+                        static::CONSUME_EXTENSIONS,
+                        $builtInClass,
+                    ));
+                }
+            }
+        }
+
+        foreach ($userExtensions as $userExtension) {
+            $extensions[] = $userExtension;
         }
 
         return new ChainExtension($extensions);
@@ -378,29 +409,17 @@ class BusFactory
     }
 
     /**
-     * Check whether a middleware class can be built without constructor arguments.
+     * Check whether a class can be built without constructor arguments.
      *
      * Anything else (non-instantiable classes, non-public constructors, or
      * constructors with required parameters) must come from the container or
      * a factory closure, so the failure surfaces as an
      * `InvalidArgumentException` instead of a raw engine error from `new`.
      *
-     * @param class-string $class Middleware class name.
+     * @param class-string $class Class name.
      */
     public static function canInstantiateWithoutArguments(string $class): bool
     {
-        if (!class_exists($class)) {
-            return false;
-        }
-
-        $reflection = new ReflectionClass($class);
-        if (!$reflection->isInstantiable()) {
-            return false;
-        }
-
-        $constructor = $reflection->getConstructor();
-
-        return !$constructor instanceof ReflectionMethod
-            || ($constructor->isPublic() && $constructor->getNumberOfRequiredParameters() === 0);
+        return InstantiabilityChecker::canInstantiateWithoutArguments($class);
     }
 }
