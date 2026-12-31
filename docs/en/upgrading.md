@@ -2,6 +2,21 @@
 
 Queue 3.0 requires PHP 8.2 or later and CakePHP 5.4 or later.
 
+## Queue dependency injection
+
+Existing `QueueManager::push()` calls work unchanged. If you used
+`QueueManager::setContainer()` or `getContainer()` during 3.x development,
+inject `Cake\Queue\QueueService` instead. Outside a CakePHP application,
+construct `new QueueService($container)` and call `push()` or `engine()` on it.
+Passing a container to `QueueManager::engine()` or `BusFactory::dispatchBus()`
+uses its registered queue service. Without a registration, calls with the same
+container reuse transport clients. Different containers keep separate clients.
+If you supply both a queue service and a container, they must match.
+
+If you build buses or consumption extensions directly with `BusFactory`,
+pass the application container with the `container` named argument to resolve
+registered middleware and extensions. The worker does this automatically.
+
 ## Deprecated `Cake\Queue\Queue\Processor` base class
 
 The `Cake\Queue\Queue\Processor` base class no longer drives the worker.
@@ -25,7 +40,7 @@ Migrate a custom processor step by step:
 1. Drop the `extends`: implement `Interop\Queue\Processor` directly (see
    Custom Processors for a full example).
 2. Keep the `__construct(LoggerInterface, ContainerInterface)` signature
-   (use `Cake\Core\ContainerInterface`); the worker resolves the
+   (use `Cake\Container\ContainerInterface`); the worker resolves the
    processor from the container when registered there, and otherwise
    instantiates it directly with those two arguments.
 3. Replace `Processor::ACK` / `Processor::REJECT` constants with

@@ -48,7 +48,6 @@ class EnqueueClientTest extends TestCase
         QueueManager::drop('test-produce');
         QueueManager::drop('test-custom-client');
         QueueManager::drop('test-bad-client');
-        QueueManager::setContainer(null);
     }
 
     public function testBuildCreatesDriverAndProducer(): void

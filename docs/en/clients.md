@@ -22,6 +22,8 @@ If no client class is configured, the plugin uses `Cake\Queue\Client\EnqueueClie
 
 `EnqueueClient` is built from the `url` value without any Symfony configuration processing. The `url` value can be a DSN string or an array with `transport`, `client` and `extensions` sections. Extra transport keys are passed to the connection factory. Use `connection_factory_class` inside the `transport` section to provide a custom `Interop\Queue\ConnectionFactory`.
 
+The client also builds a static consumption chain from the `extensions` section of `url`. Additional consumption extensions for the worker runtime chain are configured separately on the connection; see [Custom consumption extensions](/workers#custom-consumption-extensions) in Running Workers.
+
 ## Produce Events
 
 The client dispatches two events around every produce operation. Subscribe to these events on the client event manager to observe publishing.
@@ -67,4 +69,4 @@ $engine->getEventManager()->on('Queue.produce.success', function ($event) {
 });
 ```
 
-The worker side keeps its own event set. See Worker Events for processing events.
+The worker side keeps its own event set. See [Worker Events](/events) for processing events and [Custom consumption extensions](/workers#custom-consumption-extensions) for extending the worker consumption chain.

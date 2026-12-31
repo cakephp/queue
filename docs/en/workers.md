@@ -29,8 +29,56 @@ When a worker starts it:
   bus pipeline when none is configured.
 - Attaches per-job timeout enforcement, retry limiting and optional failed-job persistence.
 - Applies optional consumption limits such as max jobs and max runtime.
+- Appends any consumption extensions declared in the connection's
+  `consumeExtensions` config (see below).
 - Attaches the configured listener class, if any, to processor events.
   Like the queue name, the listener (`Queue.<config>.listener`) comes from
   the application configuration (`Configure`), not from programmatic
   `QueueManager::setConfig()` calls.
 - Binds the processor to the selected queue and consumes messages.
+
+## Custom consumption extensions
+
+Additional consumption extensions can be declared in the queue
+connection config, next to `consumeMiddleware` / `dispatchMiddleware`:
+
+```php
+'default' => [
+    // ... existing connection config ...
+    'consumeExtensions' => [
+        MyReadyExtension::class,
+        static fn (?ContainerInterface $container, string $configName, LoggerInterface $logger) => new MyExtension(...),
+        $prebuiltExtension,
+    ],
+],
+```
+
+The key is deliberately connection-level, **not** inside `url` or
+`url.extensions`: only the `url` value reaches the client config
+validator, which rejects unknown keys there. With no
+`consumeExtensions` key (or an empty list) the built-in chain is
+built exactly as before.
+
+Entries are resolved once, when the worker builds its consumption
+chain, mirroring bus middleware resolution:
+
+- A prebuilt instance implementing at least one Enqueue consumption
+  phase interface (for example `StartExtensionInterface` for an
+  `onStart` hook that runs before any message is received) is used
+  as-is.
+- A closure is invoked once with the container (which may be `null`
+  when no application container is built in the worker), the config
+  name and the worker logger. It may return an instance or a
+  class-string, which is then resolved like a class entry.
+- A class-string (or container service id) registered in the
+  container is resolved from the container, exactly like jobs and
+  bus middleware. Otherwise it is instantiated directly only when
+  it can be built without constructor arguments.
+
+A non-array config value, an unknown class, a class needing constructor arguments without a container registration, or an entry implementing no consumption phase interface fails loudly with an `InvalidArgumentException` at worker start. Entries are never skipped silently.
+
+User extensions are appended after the built-ins, in config order.
+Extensions are built once per worker and must be stateless per
+message (the same rule as shared bus middleware instances); a
+prebuilt instance from config is reused across workers built from
+that config.

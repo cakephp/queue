@@ -82,6 +82,12 @@ Timeouts are **disabled by default**: nothing is armed unless a value resolves f
 ```php
 #[Timeout(30)]
 #[RejectOnTimeout(true)]
+class ExampleJob implements JobInterface
+{
+    // Or equivalently, without attributes:
+    // public static $timeout = 30;
+    // public static $rejectOnTimeout = true;
+}
 ```
 
 Requirements and limitations:
@@ -108,6 +114,31 @@ $options = ['config' => 'default'];
 
 QueueManager::push(ExampleJob::class, $data, $options);
 ```
+
+The plugin also registers `Cake\Queue\QueueService` in the application container.
+Inject it into a command or another service to publish jobs with the same
+arguments and return value as `QueueManager::push()`.
+
+```php
+use App\Job\ExampleJob;
+use Cake\Queue\QueueService;
+
+class ReportPublisher
+{
+    public function __construct(private readonly QueueService $queue)
+    {
+    }
+
+    public function publish(int $id): void
+    {
+        $this->queue->push(ExampleJob::class, ['id' => $id]);
+    }
+}
+```
+
+The injected service and the static API share the same transport clients.
+Each separately constructed `QueueService` uses the queue configurations
+registered with `QueueManager` and keeps its own clients.
 
 Arguments:
 
