@@ -24,8 +24,12 @@ use Cake\Queue\Attribute\JobAttributeReader;
 use Cake\Queue\Attribute\MaxAttempts;
 use Cake\Queue\Attribute\Priority;
 use Cake\Queue\Attribute\Queue;
+use Cake\Queue\Attribute\RejectOnTimeout;
 use Cake\Queue\Attribute\ShouldBeUnique;
+use Cake\Queue\Attribute\Timeout;
 use Cake\Queue\Bus\Stamp\MaxAttemptsStamp;
+use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
+use Cake\Queue\Bus\Stamp\TimeoutStamp;
 use Cake\Queue\Job\Message;
 use Cake\Queue\QueueManager;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
@@ -38,9 +42,11 @@ use TestApp\Job\AttributeChildStaticMixedJob;
 use TestApp\Job\AttributeFullJob;
 use TestApp\Job\AttributeOptOutUniqueJob;
 use TestApp\Job\AttributeParentJob;
+use TestApp\Job\AttributeParentStaticMixedJob;
 use TestApp\Job\AttributeQueueJob;
 use TestApp\Job\AttributeStaticMixJob;
 use TestApp\Job\AttributeUniqueJob;
+use TestApp\Job\AttributeZeroTimeoutJob;
 use TestApp\Job\LogToDebugJob;
 use TestApp\Job\MaxAttemptsIsThreeJob;
 use TestApp\Job\UniqueJob;
@@ -135,6 +141,8 @@ class JobAttributeTest extends TestCase
         $this->assertNull(JobAttributeReader::getPriority('NoSuchJobClass'));
         $this->assertNull(JobAttributeReader::getMaxAttempts('NoSuchJobClass'));
         $this->assertFalse(JobAttributeReader::isUnique('NoSuchJobClass'));
+        $this->assertNull(JobAttributeReader::getTimeout('NoSuchJobClass'));
+        $this->assertFalse(JobAttributeReader::isRejectOnTimeout('NoSuchJobClass'));
     }
 
     public function testReaderResolvesFullJob(): void
@@ -146,6 +154,8 @@ class JobAttributeTest extends TestCase
         $this->assertSame('high', JobAttributeReader::getPriority(AttributeFullJob::class));
         $this->assertSame(7, JobAttributeReader::getMaxAttempts(AttributeFullJob::class));
         $this->assertTrue(JobAttributeReader::isUnique(AttributeFullJob::class));
+        $this->assertSame(30, JobAttributeReader::getTimeout(AttributeFullJob::class));
+        $this->assertTrue(JobAttributeReader::isRejectOnTimeout(AttributeFullJob::class));
 
         $queue = JobAttributeReader::get(AttributeFullJob::class, Queue::class);
         $this->assertInstanceOf(Queue::class, $queue);
@@ -155,6 +165,8 @@ class JobAttributeTest extends TestCase
         $this->assertInstanceOf(Priority::class, JobAttributeReader::get(AttributeFullJob::class, Priority::class));
         $this->assertInstanceOf(MaxAttempts::class, JobAttributeReader::get(AttributeFullJob::class, MaxAttempts::class));
         $this->assertInstanceOf(ShouldBeUnique::class, JobAttributeReader::get(AttributeFullJob::class, ShouldBeUnique::class));
+        $this->assertInstanceOf(Timeout::class, JobAttributeReader::get(AttributeFullJob::class, Timeout::class));
+        $this->assertInstanceOf(RejectOnTimeout::class, JobAttributeReader::get(AttributeFullJob::class, RejectOnTimeout::class));
     }
 
     public function testAttributeWinsOverStaticProperty(): void
@@ -163,10 +175,25 @@ class JobAttributeTest extends TestCase
         $this->assertSame(9, JobAttributeReader::getMaxAttempts(AttributeStaticMixJob::class));
     }
 
+    public function testTimeoutAttributeWinsOverStaticProperty(): void
+    {
+        $this->assertSame(3, AttributeStaticMixJob::$timeout);
+        $this->assertSame(9, JobAttributeReader::getTimeout(AttributeStaticMixJob::class));
+        $this->assertTrue(JobAttributeReader::isRejectOnTimeout(AttributeStaticMixJob::class));
+    }
+
     public function testStaticPropertyUsedWhenNoAttribute(): void
     {
         $this->assertSame(3, JobAttributeReader::getMaxAttempts(MaxAttemptsIsThreeJob::class));
         $this->assertNull(JobAttributeReader::getMaxAttempts(LogToDebugJob::class));
+    }
+
+    public function testTimeoutStaticPropertyUsedWhenNoAttribute(): void
+    {
+        $this->assertSame(3, JobAttributeReader::getTimeout(AttributeParentStaticMixedJob::class));
+        $this->assertTrue(JobAttributeReader::isRejectOnTimeout(AttributeParentStaticMixedJob::class));
+        $this->assertNull(JobAttributeReader::getTimeout(LogToDebugJob::class));
+        $this->assertFalse(JobAttributeReader::isRejectOnTimeout(LogToDebugJob::class));
     }
 
     public function testIsUniqueFallsBackToStatic(): void
@@ -192,6 +219,18 @@ class JobAttributeTest extends TestCase
     {
         $this->assertSame(9, JobAttributeReader::getMaxAttempts(AttributeChildAttributeMixedJob::class));
         $this->assertFalse(JobAttributeReader::isUnique(AttributeChildAttributeMixedJob::class));
+    }
+
+    public function testChildStaticTimeoutWinsOverParentAttribute(): void
+    {
+        $this->assertSame(5, JobAttributeReader::getTimeout(AttributeChildStaticMixedJob::class));
+        $this->assertFalse(JobAttributeReader::isRejectOnTimeout(AttributeChildStaticMixedJob::class));
+    }
+
+    public function testChildAttributeTimeoutWinsOverParentStatic(): void
+    {
+        $this->assertSame(9, JobAttributeReader::getTimeout(AttributeChildAttributeMixedJob::class));
+        $this->assertFalse(JobAttributeReader::isRejectOnTimeout(AttributeChildAttributeMixedJob::class));
     }
 
     public function testAttributeInheritedFromParent(): void
@@ -239,6 +278,56 @@ class JobAttributeTest extends TestCase
         );
 
         $this->assertSame(2, $message->getMaxAttempts());
+    }
+
+    public function testMessageGetTimeoutUsesAttribute(): void
+    {
+        $message = $this->messageFor(AttributeFullJob::class);
+        $this->assertSame(30, $message->getTimeout());
+        $this->assertTrue($message->getRejectOnTimeout());
+    }
+
+    public function testMessageGetTimeoutFallsBackToStatic(): void
+    {
+        $message = $this->messageFor(AttributeParentStaticMixedJob::class);
+        $this->assertSame(3, $message->getTimeout());
+        $this->assertTrue($message->getRejectOnTimeout());
+    }
+
+    public function testMessageGetTimeoutZeroAttributeIsDeclaredZero(): void
+    {
+        $this->assertSame(0, JobAttributeReader::getTimeout(AttributeZeroTimeoutJob::class));
+
+        $message = $this->messageFor(AttributeZeroTimeoutJob::class);
+        $this->assertSame(0, $message->getTimeout());
+    }
+
+    public function testMessageGetTimeoutNullWhenNothingDeclared(): void
+    {
+        $message = $this->messageFor(LogToDebugJob::class);
+        $this->assertNull($message->getTimeout());
+        $this->assertFalse($message->getRejectOnTimeout());
+    }
+
+    public function testMessageGetTimeoutStampPrefersStampOverAttribute(): void
+    {
+        $factory = new NullConnectionFactory();
+        $message = new Message(
+            new NullMessage((string)json_encode([
+                'class' => [AttributeFullJob::class, 'execute'],
+                'data' => ['id' => 1],
+                'metadata' => [
+                    'stamps' => [
+                        (new TimeoutStamp(2))->toArray(),
+                        (new RejectOnTimeoutStamp(false))->toArray(),
+                    ],
+                ],
+            ])),
+            $factory->createContext(),
+        );
+
+        $this->assertSame(2, $message->getTimeout());
+        $this->assertFalse($message->getRejectOnTimeout());
     }
 
     public function testPushUsesQueueAttributeWhenOptionMissing(): void

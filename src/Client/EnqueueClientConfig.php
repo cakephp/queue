@@ -155,12 +155,12 @@ final class EnqueueClientConfig
      * Normalize the extensions section.
      *
      * @param array<string, mixed> $extensions User extensions config.
-     * @return array{signal_extension: bool, reply_extension: bool} Normalized extensions config.
+     * @return array{signal_extension: bool, reply_extension: bool, timeout_extension: bool, timeout: int|null} Normalized extensions config.
      * @throws \InvalidArgumentException When the extensions section has an unexpected shape.
      */
     public static function normalizeExtensions(array $extensions = []): array
     {
-        $unknown = array_diff(array_keys($extensions), ['signal_extension', 'reply_extension']);
+        $unknown = array_diff(array_keys($extensions), ['signal_extension', 'reply_extension', 'timeout_extension', 'timeout']);
         if ($unknown !== []) {
             throw new InvalidArgumentException(sprintf('Unknown extensions config key(s): `%s`.', implode('`, `', $unknown)));
         }
@@ -168,7 +168,33 @@ final class EnqueueClientConfig
         return [
             'signal_extension' => self::normalizeBoolean($extensions['signal_extension'] ?? function_exists('pcntl_signal_dispatch'), 'signal_extension'),
             'reply_extension' => self::normalizeBoolean($extensions['reply_extension'] ?? true, 'reply_extension'),
+            'timeout_extension' => self::normalizeBoolean($extensions['timeout_extension'] ?? false, 'timeout_extension'),
+            'timeout' => self::normalizeTimeout($extensions['timeout'] ?? null),
         ];
+    }
+
+    /**
+     * Normalize the fallback job timeout in seconds.
+     *
+     * @param mixed $value Raw config value.
+     * @return int|null Normalized value.
+     * @throws \InvalidArgumentException When the value is not a positive integer.
+     */
+    protected static function normalizeTimeout(mixed $value): ?int
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (is_string($value) && ctype_digit($value)) {
+            $value = (int)$value;
+        }
+
+        if (!is_int($value) || $value < 1) {
+            throw new InvalidArgumentException('Extensions config `timeout` must be a positive integer.');
+        }
+
+        return $value;
     }
 
     /**

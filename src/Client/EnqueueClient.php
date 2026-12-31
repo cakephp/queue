@@ -17,6 +17,8 @@ declare(strict_types=1);
 namespace Cake\Queue\Client;
 
 use Cake\Event\EventDispatcherTrait;
+use Cake\Queue\Consumption\TimeoutExtension;
+use Cake\Queue\Listener\FailedJobsListener;
 use Enqueue\ArrayProcessorRegistry;
 use Enqueue\Client\ChainExtension as ClientChainExtensions;
 use Enqueue\Client\Config;
@@ -49,6 +51,7 @@ use LogicException;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use ReflectionProperty;
 use Throwable;
 
 /**
@@ -75,6 +78,13 @@ class EnqueueClient
      * Queue consumer instance.
      */
     protected QueueConsumer $queueConsumer;
+
+    /**
+     * Consumption extensions assembled from the client configuration.
+     *
+     * @var array<int, object>
+     */
+    protected array $staticConsumptionExtensions = [];
 
     /**
      * Processor registry instance.
@@ -236,6 +246,10 @@ class EnqueueClient
     {
         $this->setupBroker();
 
+        if ($runtimeExtension instanceof ExtensionInterface && $this->chainContainsTimeoutExtension($runtimeExtension)) {
+            $this->dropStaticTimeoutExtension();
+        }
+
         $boundQueues = [];
 
         $routerQueue = $this->driver->createQueue($this->driver->getConfig()->getRouterQueue());
@@ -263,6 +277,57 @@ class EnqueueClient
     public function getQueueConsumer(): QueueConsumerInterface
     {
         return $this->queueConsumer;
+    }
+
+    /**
+     * Whether the given extension or chain contains a `TimeoutExtension`.
+     *
+     * @param object $extension Extension or chain to inspect.
+     */
+    protected function chainContainsTimeoutExtension(object $extension): bool
+    {
+        if ($extension instanceof TimeoutExtension) {
+            return true;
+        }
+
+        if (!$extension instanceof ConsumptionChainExtension) {
+            return false;
+        }
+
+        $bucket = new ReflectionProperty($extension, 'messageReceivedExtensions');
+        foreach ($bucket->getValue($extension) as $item) {
+            if ($item instanceof TimeoutExtension) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Remove the client-configured `TimeoutExtension` from the static
+     * consumption chain, keeping only the runtime one. Exactly one
+     * timeout extension may arm the single per-process alarm.
+     */
+    protected function dropStaticTimeoutExtension(): void
+    {
+        $filtered = array_values(array_filter(
+            $this->staticConsumptionExtensions,
+            static fn($item) => !$item instanceof TimeoutExtension,
+        ));
+        if ($filtered === $this->staticConsumptionExtensions) {
+            return;
+        }
+
+        $this->staticConsumptionExtensions = $filtered;
+        $receiveTimeout = $this->queueConsumer->getReceiveTimeout();
+        $this->queueConsumer = new QueueConsumer(
+            $this->driver->getContext(),
+            new ConsumptionChainExtension($filtered),
+            [],
+            $this->logger,
+        );
+        $this->queueConsumer->setReceiveTimeout($receiveTimeout);
     }
 
     /**
@@ -360,8 +425,16 @@ class EnqueueClient
             $consumptionExtensions[] = new ReplyExtension();
         }
 
+        if ($normalized['extensions']['timeout_extension']) {
+            $timeoutExtension = new TimeoutExtension($normalized['extensions']['timeout'] ?? null);
+            $timeoutExtension->getEventManager()->on(new FailedJobsListener());
+            $consumptionExtensions[] = $timeoutExtension;
+        }
+
         $consumptionExtensions[] = new SetRouterPropertiesExtension($driver);
         $consumptionExtensions[] = new LogExtension();
+
+        $this->staticConsumptionExtensions = $consumptionExtensions;
 
         $queueConsumer = new QueueConsumer(
             $driver->getContext(),

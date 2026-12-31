@@ -8,7 +8,7 @@ Retry limits can come from, in precedence order:
 - The job class property `public static $maxAttempts`.
 - The worker command option `--max-attempts`.
 
-If `storeFailedJobs` is enabled, failed jobs are rejected, written to the `queue_failed_jobs` table, and can later be requeued manually. The original `config`, `queue`, and `priority` options are preserved.
+If `storeFailedJobs` is enabled, failed jobs are rejected, written to the `queue_failed_jobs` table, and can later be requeued manually. The original `config`, `queue`, and `priority` options are preserved. A job rejected because its timeout expired with `rejectOnTimeout` enabled is stored the same way, with the timeout exception recorded as the cause.
 
 Your broker may also support dead-letter queues. Those are separate transport-level features. Queue's failed-job storage is transport-agnostic and only tracks jobs that exhaust Queue's retry handling.
 

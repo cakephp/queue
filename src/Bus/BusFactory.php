@@ -26,6 +26,7 @@ use Cake\Queue\Bus\Middleware\UniqueCheckMiddleware;
 use Cake\Queue\Consumption\LimitAttemptsExtension;
 use Cake\Queue\Consumption\LimitConsumedMessagesExtension;
 use Cake\Queue\Consumption\RemoveUniqueJobIdFromCacheExtension;
+use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\Listener\FailedJobsListener;
 use Cake\Queue\QueueManager;
 use Closure;
@@ -216,6 +217,8 @@ class BusFactory
      * @param int|null $maxAttempts Maximum number of times each job will be attempted.
      * @param int|null $maxJobs Maximum number of jobs to consume.
      * @param int|null $maxRuntime Maximum number of seconds the worker will run.
+     * @param int|null $timeout Fallback job timeout in seconds. Null disables the worker-level timeout; per-message stamps and job attribute/static declarations still apply.
+     * @param bool $killOnTimeout Terminate the worker process on timeout instead of unwinding the job.
      * @return \Enqueue\Consumption\ExtensionInterface
      */
     public static function consumeExtensions(
@@ -224,6 +227,8 @@ class BusFactory
         ?int $maxAttempts = null,
         ?int $maxJobs = null,
         ?int $maxRuntime = null,
+        ?int $timeout = null,
+        bool $killOnTimeout = false,
     ): ExtensionInterface {
         if ($maxAttempts !== null && $maxAttempts < 0) {
             throw new InvalidArgumentException('Consume `maxAttempts` must be null or a non-negative integer.');
@@ -237,6 +242,14 @@ class BusFactory
             throw new InvalidArgumentException('Consume `maxRuntime` must be null or a non-negative integer.');
         }
 
+        if ($timeout !== null && $timeout < 1) {
+            throw new InvalidArgumentException('Consume `timeout` must be null or a positive integer.');
+        }
+
+        $timeoutExtension = new TimeoutExtension($timeout, $killOnTimeout);
+
+        $timeoutExtension->getEventManager()->on(new FailedJobsListener());
+
         $limitAttemptsExtension = new LimitAttemptsExtension($maxAttempts);
 
         $limitAttemptsExtension->getEventManager()->on(new FailedJobsListener());
@@ -245,6 +258,7 @@ class BusFactory
 
         $extensions = [
             new LoggerExtension($logger),
+            $timeoutExtension,
             $limitAttemptsExtension,
         ];
 

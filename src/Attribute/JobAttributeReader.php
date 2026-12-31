@@ -50,6 +50,20 @@ class JobAttributeReader
     protected static array $isUniqueCache = [];
 
     /**
+     * Cached timeout per job class.
+     *
+     * @var array<string, int|null>
+     */
+    protected static array $timeoutCache = [];
+
+    /**
+     * Cached reject-on-timeout per job class.
+     *
+     * @var array<string, bool>
+     */
+    protected static array $rejectOnTimeoutCache = [];
+
+    /**
      * Get attribute instance from class hierarchy, if present.
      *
      * Child class attributes win over parent class attributes.
@@ -210,6 +224,76 @@ class JobAttributeReader
     }
 
     /**
+     * Get configured timeout for a job.
+     *
+     * The nearest declaration in the class hierarchy wins. At the same level
+     * an attribute wins over a static property. Both remain supported.
+     *
+     * @param class-string|object $target Job class name or instance.
+     */
+    public static function getTimeout(string|object $target): ?int
+    {
+        $class = is_object($target) ? $target::class : $target;
+        if (array_key_exists($class, static::$timeoutCache)) {
+            return static::$timeoutCache[$class];
+        }
+
+        $resolved = null;
+        foreach (array_reverse(static::hierarchy($class)) as $level) {
+            $attribute = static::attributeAtLevel($level, Timeout::class);
+            if ($attribute instanceof Timeout) {
+                $resolved = $attribute->timeout;
+                break;
+            }
+
+            [$declared, $value] = static::staticPropertyAtLevel($level, 'timeout');
+            if ($declared) {
+                $resolved = is_int($value) ? $value : null;
+                break;
+            }
+        }
+
+        static::$timeoutCache[$class] = $resolved;
+
+        return $resolved;
+    }
+
+    /**
+     * Check if an expired timeout should reject the message instead of requeueing it.
+     *
+     * The nearest declaration in the class hierarchy wins. At the same level
+     * an attribute wins over a static property. Both remain supported.
+     *
+     * @param class-string|object $target Job class name or instance.
+     */
+    public static function isRejectOnTimeout(string|object $target): bool
+    {
+        $class = is_object($target) ? $target::class : $target;
+        if (array_key_exists($class, static::$rejectOnTimeoutCache)) {
+            return static::$rejectOnTimeoutCache[$class];
+        }
+
+        $resolved = false;
+        foreach (array_reverse(static::hierarchy($class)) as $level) {
+            $attribute = static::attributeAtLevel($level, RejectOnTimeout::class);
+            if ($attribute instanceof RejectOnTimeout) {
+                $resolved = $attribute->rejectOnTimeout;
+                break;
+            }
+
+            [$declared, $value] = static::staticPropertyAtLevel($level, 'rejectOnTimeout');
+            if ($declared) {
+                $resolved = !empty($value);
+                break;
+            }
+        }
+
+        static::$rejectOnTimeoutCache[$class] = $resolved;
+
+        return $resolved;
+    }
+
+    /**
      * Clear the attribute instance cache.
      *
      * Useful for testing or when classes are reloaded.
@@ -221,6 +305,8 @@ class JobAttributeReader
         static::$cache = [];
         static::$maxAttemptsCache = [];
         static::$isUniqueCache = [];
+        static::$timeoutCache = [];
+        static::$rejectOnTimeoutCache = [];
     }
 
     /**
