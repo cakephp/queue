@@ -50,9 +50,6 @@
     <InvalidOperand>
       <code><![CDATA[$config['uniqueCache']]]></code>
     </InvalidOperand>
-    <NullArgument>
-      <code><![CDATA[$class]]></code>
-    </NullArgument>
   </file>
   <file src="src/TestSuite/Transport/TestContext.php">
     <MoreSpecificImplementedParamType>

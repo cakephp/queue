@@ -19,6 +19,7 @@ namespace Cake\Queue\Test\TestCase;
 
 use BadMethodCallException;
 use Cake\Cache\Cache;
+use Cake\Core\Container;
 use Cake\Log\Log;
 use Cake\Queue\Bus\BusFactory;
 use Cake\Queue\Bus\BusStackInterface;
@@ -30,6 +31,7 @@ use Cake\Queue\Bus\Stamp\SkippedAsDuplicateStamp;
 use Cake\Queue\Bus\StampInterface;
 use Cake\Queue\Client\EnqueueClient;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Cake\TestSuite\TestCase;
 use Enqueue\Null\NullConnectionFactory;
 use Interop\Queue\Processor as InteropProcessor;
@@ -39,6 +41,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Container\ContainerInterface;
 use stdClass;
 use TestApp\Bus\CallbackMiddleware;
+use TestApp\Bus\CountingMiddleware;
 use TestApp\Dto\OrderDto;
 use TestApp\Dto\OrderItemDto;
 use TestApp\Job\LogToDebugJob;
@@ -70,7 +73,7 @@ class QueueManagerTest extends TestCase
         }
 
         QueueManager::drop('test');
-        QueueManager::setContainer(null);
+        QueueManager::setService(null);
         Log::drop('test');
 
         // delete file based queues
@@ -137,68 +140,66 @@ class QueueManagerTest extends TestCase
         $this->assertSame($withOrderDto, $withOrderDtoAgain, 'same dtoClass and data are the same');
     }
 
-    public function testSetAndGetContainer()
+    public function testServiceDispatchUsesItsOwnTransport(): void
     {
-        $this->assertNull(QueueManager::getContainer());
-
-        $container = $this->createStub(ContainerInterface::class);
-        QueueManager::setContainer($container);
-        $this->assertSame($container, QueueManager::getContainer());
-
-        QueueManager::setContainer(null);
-        $this->assertNull(QueueManager::getContainer());
-    }
-
-    public function testEngineUsesStaticContainer()
-    {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->willReturn(true);
-        $container->expects($this->once())->method('get')->with(NullConnectionFactory::class)->willReturn(new NullConnectionFactory());
-
-        QueueManager::setContainer($container);
-        try {
-            QueueManager::setConfig('test-container', [
-                'url' => ['transport' => ['dsn' => 'null:', 'connection_factory_class' => NullConnectionFactory::class]],
-            ]);
-            $engine = QueueManager::engine('test-container');
-            $this->assertInstanceOf(EnqueueClient::class, $engine);
-        } finally {
-            QueueManager::setContainer(null);
-        }
-    }
-
-    public function testEnginePerCallContainerOverridesStatic()
-    {
-        $container = $this->createMock(ContainerInterface::class);
-        $container->method('has')->willReturn(true);
-        $container->expects($this->once())->method('get')->with(NullConnectionFactory::class)->willReturn(new NullConnectionFactory());
-
-        $this->assertNull(QueueManager::getContainer());
-        QueueManager::setConfig('test-container', [
+        QueueManager::setConfig('test', [
             'url' => ['transport' => ['dsn' => 'null:', 'connection_factory_class' => NullConnectionFactory::class]],
         ]);
-        try {
-            $engine = QueueManager::engine('test-container', $container);
-            $this->assertInstanceOf(EnqueueClient::class, $engine);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $default = QueueManager::engine('test');
+        $container = $this->createMock(ContainerInterface::class);
+        $container->method('has')->willReturn(true);
+        $container->expects($this->once())->method('get')->with(NullConnectionFactory::class)->willReturn(new NullConnectionFactory());
+
+        $queue = new QueueService($container);
+        $queue->push(LogToDebugJob::class, [], ['config' => 'test']);
+        $this->assertSame($default, QueueManager::engine('test'));
     }
 
-    public function testSetContainerDropsCachedClients()
+    public function testDispatchUsesMiddlewareFromTheCallingService(): void
     {
         QueueManager::setConfig('test', [
             'url' => 'null:',
+            'dispatchMiddleware' => ['counter'],
         ]);
-        $first = QueueManager::engine('test');
+        $first = new Container();
+        $second = new Container();
+        $first->add('counter', new CountingMiddleware());
+        $second->add('counter', new CountingMiddleware());
+        QueueManager::setService(new QueueService($first));
+        $queue = new QueueService($second);
 
-        QueueManager::setContainer($this->createStub(ContainerInterface::class));
-        try {
-            $second = QueueManager::engine('test');
-            $this->assertNotSame($first, $second);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $queue->push(LogToDebugJob::class, [], ['config' => 'test']);
+        $this->assertSame(0, $first->get('counter')->calls);
+        $this->assertSame(1, $second->get('counter')->calls);
+
+        QueueManager::push(LogToDebugJob::class, [], ['config' => 'test']);
+        $this->assertSame(1, $first->get('counter')->calls);
+        $this->assertSame(1, $second->get('counter')->calls);
+    }
+
+    public function testEnginePerCallContainerBypassesCachedClient(): void
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+        $first = QueueManager::engine('test');
+        $override = QueueManager::engine('test', $this->createStub(ContainerInterface::class));
+
+        $this->assertNotSame($first, $override);
+        $this->assertSame($first, QueueManager::engine('test'));
+    }
+
+    public function testDropInvalidatesClientsAcrossServices(): void
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+        $queue = new QueueService();
+        $default = QueueManager::engine('test');
+        $first = $queue->engine('test');
+        $this->assertNotSame($default, $first);
+        $this->assertSame($first, $queue->engine('test'));
+
+        QueueManager::drop('test');
+        QueueManager::setConfig('test', ['url' => 'null:']);
+        $this->assertNotSame($first, $queue->engine('test'));
+        $this->assertNotSame($default, QueueManager::engine('test'));
     }
 
     public function testSetConfig()

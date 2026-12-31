@@ -24,6 +24,7 @@ use Cake\Queue\Bus\Stamp\ReceivedStamp;
 use Cake\Queue\Bus\Stamp\SentStamp;
 use Cake\Queue\Bus\StampInterface;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Enqueue\Client\Message as ClientMessage;
 use LogicException;
 use RuntimeException;
@@ -46,6 +47,13 @@ use RuntimeException;
  */
 final class SendMiddleware implements BusMiddlewareInterface
 {
+    /**
+     * @param \Cake\Queue\QueueService|null $queue Queue service for transport resolution.
+     */
+    public function __construct(private readonly ?QueueService $queue = null)
+    {
+    }
+
     /**
      * @inheritDoc
      */
@@ -85,7 +93,7 @@ final class SendMiddleware implements BusMiddlewareInterface
             $message->setPriority($dispatch->getPriority());
         }
 
-        $client = QueueManager::engine($dispatch->getConfigName());
+        $client = ($this->queue ?? QueueManager::getService())->engine($dispatch->getConfigName());
         $client->sendEvent($dispatch->getQueue(), $message);
 
         $messageId = $message->getMessageId();

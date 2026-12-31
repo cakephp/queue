@@ -252,7 +252,6 @@ class BusFactoryTest extends TestCase
 
     public function testConsumeExtensionsRejectsTimeoutExtensionClassStringDuplicatingBuiltIn(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [TimeoutExtension::class],
@@ -437,7 +436,6 @@ class BusFactoryTest extends TestCase
      */
     public function testUnregisteredMiddlewareWithDependenciesThrowsInvalidArgumentException(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::DISPATCH_MIDDLEWARE => [RecordingMiddleware::class],
@@ -454,20 +452,15 @@ class BusFactoryTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturnMap([['mailer.transport', true]]);
         $container->method('get')->willReturnMap([['mailer.transport', $middleware]]);
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::DISPATCH_MIDDLEWARE => ['mailer.transport'],
         ]);
 
-        try {
-            $envelope = new Envelope(new Dispatch(LogToDebugJob::class, 'execute', [], null, 'default', 'bus-a'));
-            BusFactory::dispatchBus('bus-a')->handle($envelope);
+        $envelope = new Envelope(new Dispatch(LogToDebugJob::class, 'execute', [], null, 'default', 'bus-a'));
+        BusFactory::dispatchBus('bus-a', container: $container)->handle($envelope);
 
-            $this->assertSame(1, $middleware->calls);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $this->assertSame(1, $middleware->calls);
     }
 
     public function testFailingContainerGetAbortsCleanly(): void
@@ -475,25 +468,19 @@ class BusFactoryTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturnMap([[NoArgRecordingMiddleware::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::DISPATCH_MIDDLEWARE => [NoArgRecordingMiddleware::class],
         ]);
 
-        try {
-            $this->expectException(InvalidArgumentException::class);
-            $this->expectExceptionMessage('could not be resolved');
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('could not be resolved');
 
-            BusFactory::dispatchBus('bus-a');
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        BusFactory::dispatchBus('bus-a', container: $container);
     }
 
     public function testMiddlewareWithPrivateConstructorThrowsInvalidArgumentException(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::DISPATCH_MIDDLEWARE => [PrivateConstructorMiddleware::class],
@@ -705,25 +692,19 @@ class BusFactoryTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturnMap([[RecordingExtension::class, true]]);
         $container->method('get')->willReturnMap([[RecordingExtension::class, $prepared]]);
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [RecordingExtension::class],
         ]);
 
-        try {
-            $extension = BusFactory::consumeExtensions('bus-a', new NullLogger());
-            $extension->onStart($this->startContext());
+        $extension = BusFactory::consumeExtensions('bus-a', new NullLogger(), container: $container);
+        $extension->onStart($this->startContext());
 
-            $this->assertSame(['container.start'], $calls);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $this->assertSame(['container.start'], $calls);
     }
 
     public function testConsumeExtensionsInstantiatesNoArgClassString(): void
     {
-        QueueManager::setContainer(null);
         NoArgRecordingExtension::$started = [];
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
@@ -743,7 +724,6 @@ class BusFactoryTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $logger = new NullLogger();
         $seen = [];
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [
@@ -755,20 +735,15 @@ class BusFactoryTest extends TestCase
             ],
         ]);
 
-        try {
-            $extension = BusFactory::consumeExtensions('bus-a', $logger);
-            $extension->onStart($this->startContext());
+        $extension = BusFactory::consumeExtensions('bus-a', $logger, container: $container);
+        $extension->onStart($this->startContext());
 
-            $this->assertSame([$container, 'bus-a', $logger], $seen);
-            $this->assertSame(['closure.start'], $calls);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $this->assertSame([$container, 'bus-a', $logger], $seen);
+        $this->assertSame(['closure.start'], $calls);
     }
 
     public function testConsumeExtensionsClosureMayReturnClassString(): void
     {
-        QueueManager::setContainer(null);
         NoArgRecordingExtension::$started = [];
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
@@ -830,7 +805,6 @@ class BusFactoryTest extends TestCase
 
     public function testConsumeExtensionsRejectsUnknownClass(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => ['NonExistentExtension'],
@@ -844,7 +818,6 @@ class BusFactoryTest extends TestCase
 
     public function testConsumeExtensionsRejectsClassWithRequiredArguments(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [RecordingExtension::class],
@@ -858,7 +831,6 @@ class BusFactoryTest extends TestCase
 
     public function testConsumeExtensionsRejectsPrivateConstructorClass(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [PrivateConstructorExtension::class],
@@ -885,7 +857,6 @@ class BusFactoryTest extends TestCase
 
     public function testConsumeExtensionsRejectsNonExtensionClassString(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [stdClass::class],
@@ -902,20 +873,15 @@ class BusFactoryTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturnMap([[NoArgRecordingExtension::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             BusFactory::CONSUME_EXTENSIONS => [NoArgRecordingExtension::class],
         ]);
 
-        try {
-            $this->expectException(InvalidArgumentException::class);
-            $this->expectExceptionMessage('could not be resolved');
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('could not be resolved');
 
-            BusFactory::consumeExtensions('bus-a', new NullLogger());
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        BusFactory::consumeExtensions('bus-a', new NullLogger(), container: $container);
     }
 
     public function testStampTypesMergesCoreAndCustom(): void

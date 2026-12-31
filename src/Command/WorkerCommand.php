@@ -27,6 +27,7 @@ use Cake\Log\Log;
 use Cake\Queue\Bus\BusFactory;
 use Cake\Queue\Bus\BusProcessor;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Enqueue\Consumption\ExtensionInterface;
 use Interop\Queue\Processor as InteropProcessor;
 use InvalidArgumentException;
@@ -43,9 +44,11 @@ class WorkerCommand extends Command
 {
     /**
      * @param \Cake\Core\ContainerInterface|null $container DI container instance
+     * @param \Cake\Queue\QueueService|null $queue Queue service.
      */
     public function __construct(
         protected readonly ?ContainerInterface $container = null,
+        protected readonly ?QueueService $queue = null,
     ) {
     }
 
@@ -134,6 +137,7 @@ class WorkerCommand extends Command
             ($maxJobs = $args->getOption('max-jobs')) !== null ? (int)$maxJobs : null,
             ($maxRuntime = $args->getOption('max-runtime')) !== null ? (int)$maxRuntime : null,
             ($timeout = $args->getOption('job-timeout')) !== null ? (int)$timeout : null,
+            container: $this->container,
         );
     }
 
@@ -178,7 +182,7 @@ class WorkerCommand extends Command
             $bus = BusFactory::consumeBus($configKey, [
                 'logger' => $logger,
                 'listener' => $this->getListener($args, $io),
-            ]);
+            ], $this->container);
 
             return new BusProcessor($bus, $this->container, $configKey, BusFactory::stampTypes($configKey), $logger);
         }
@@ -360,11 +364,11 @@ class WorkerCommand extends Command
                 'logger' => $logger,
                 'processor' => $processor,
                 'listener' => $this->getListener($args, $io),
-            ]);
+            ], $this->container);
             $processor = new BusProcessor($bus, $this->container, $config, BusFactory::stampTypes($config), $logger);
         }
 
-        $client = QueueManager::engine($config, $this->container);
+        $client = ($this->queue ?? new QueueService($this->container))->engine($config);
         $queue = $args->getOption('queue')
             ? (string)$args->getOption('queue')
             : Configure::read(sprintf('Queue.%s.queue', $config), 'default');

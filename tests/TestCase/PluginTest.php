@@ -4,14 +4,31 @@ declare(strict_types=1);
 namespace Cake\Queue\Test\TestCase;
 
 use Cake\Core\Configure;
+use Cake\Core\Container;
 use Cake\Queue\QueueManager;
 use Cake\Queue\QueuePlugin;
+use Cake\Queue\QueueService;
 use Cake\TestSuite\TestCase;
 use InvalidArgumentException;
 use TestApp\Application;
 
 class PluginTest extends TestCase
 {
+    public function testServicesShareQueueWithFacade(): void
+    {
+        $container = new Container();
+        $previous = QueueManager::getService();
+        try {
+            (new QueuePlugin())->services($container);
+            $queue = $container->get(QueueService::class);
+            $this->assertInstanceOf(QueueService::class, $queue);
+            $this->assertSame($queue, QueueManager::getService());
+            $this->assertSame($queue, $container->get(QueueService::class));
+        } finally {
+            QueueManager::setService($previous);
+        }
+    }
+
     /**
      * Test Plugin bootstrap with no config
      *

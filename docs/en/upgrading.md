@@ -2,6 +2,19 @@
 
 Queue 3.0 requires PHP 8.2 or later and CakePHP 5.4 or later.
 
+## Queue dependency injection
+
+Existing `QueueManager::push()` calls work unchanged. If you used
+`QueueManager::setContainer()` or `getContainer()` during 3.x development,
+inject `Cake\Queue\QueueService` instead. Outside a CakePHP application,
+construct `new QueueService($container)` and call `push()` or `engine()` on it.
+Passing a container directly to `QueueManager::engine()` now builds an isolated
+client for that call, even when a default client already exists.
+
+If you build buses or consumption extensions directly with `BusFactory`,
+pass the application container with the `container` named argument to resolve
+registered middleware and extensions. The worker does this automatically.
+
 ## Deprecated `Cake\Queue\Queue\Processor` base class
 
 The `Cake\Queue\Queue\Processor` base class no longer drives the worker.
