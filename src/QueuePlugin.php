@@ -85,18 +85,21 @@ class QueuePlugin extends BasePlugin
     }
 
     /**
-     * Add DI container to Worker command
+     * Share one queue service between the container, worker and static API.
      *
      * @param \Cake\Core\ContainerInterface $container The DI container
      * @return void
      */
     public function services(ContainerInterface $container): void
     {
+        $queue = new QueueService($container);
+        $container->add(QueueService::class, $queue);
         $container->add(ContainerInterface::class, $container);
         $container
             ->add(WorkerCommand::class)
-            ->addArgument(ContainerInterface::class);
+            ->addArgument(ContainerInterface::class)
+            ->addArgument(QueueService::class);
 
-        QueueManager::setContainer($container);
+        QueueManager::setService($queue);
     }
 }

@@ -29,6 +29,7 @@ use Cake\Queue\Consumption\RemoveUniqueJobIdFromCacheExtension;
 use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\Listener\FailedJobsListener;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Closure;
 use DateTime;
 use Enqueue\Consumption\ChainExtension;
@@ -53,7 +54,7 @@ use Throwable;
  * per-message state in the properties of a shared instance leaks across
  * messages. The transport send itself dominates the cost of a fresh
  * assembly. `reset()` is kept as a no-op for backward compatibility and
- * `QueueManager` still calls it on config drops and container swaps.
+ * `QueueManager` still calls it on config drops.
  */
 class BusFactory
 {
@@ -120,14 +121,21 @@ class BusFactory
      * middleware instances are reused as is, so keep them stateless.
      *
      * @param string $configName Queue config name.
+     * @param \Cake\Core\ContainerInterface|null $container Application container.
+     * @param \Cake\Queue\QueueService|null $queue Transport provider.
      * @return \Cake\Queue\Bus\MessageBus
      */
-    public static function dispatchBus(string $configName): MessageBus
-    {
+    public static function dispatchBus(
+        string $configName,
+        ?ContainerInterface $container = null,
+        ?QueueService $queue = null,
+    ): MessageBus {
+        $queue = QueueService::resolve($container, $queue);
+
         return new MessageBus([
-            ...static::userMiddleware($configName, static::DISPATCH_MIDDLEWARE),
+            ...static::userMiddleware($configName, static::DISPATCH_MIDDLEWARE, $queue->getCakeContainer()),
             new UniqueCheckMiddleware(),
-            new SendMiddleware(),
+            new SendMiddleware($queue),
         ]);
     }
 
@@ -148,10 +156,14 @@ class BusFactory
      *
      * @param string $configName Queue config name.
      * @param array{logger?: \Psr\Log\LoggerInterface, processor?: \Interop\Queue\Processor|null, listener?: \Cake\Event\EventListenerInterface|null} $options Bus options.
+     * @param \Cake\Core\ContainerInterface|null $container Application container.
      * @return \Cake\Queue\Bus\MessageBus
      */
-    public static function consumeBus(string $configName, array $options = []): MessageBus
-    {
+    public static function consumeBus(
+        string $configName,
+        array $options = [],
+        ?ContainerInterface $container = null,
+    ): MessageBus {
         $processor = $options['processor'] ?? null;
         $listener = $options['listener'] ?? null;
         $logger = $options['logger'] ?? null;
@@ -200,7 +212,7 @@ class BusFactory
         }
 
         return new MessageBus([
-            ...static::userMiddleware($configName, static::CONSUME_MIDDLEWARE),
+            ...static::userMiddleware($configName, static::CONSUME_MIDDLEWARE, $container),
             $terminal,
         ]);
     }
@@ -224,6 +236,7 @@ class BusFactory
      * @param int|null $maxRuntime Maximum number of seconds the worker will run.
      * @param int|null $timeout Fallback job timeout in seconds. Null disables the worker-level timeout; per-message stamps and job statics still apply.
      * @param bool $killOnTimeout Terminate the worker process on timeout instead of unwinding the job.
+     * @param \Cake\Core\ContainerInterface|null $container Application container.
      * @return \Enqueue\Consumption\ExtensionInterface
      */
     public static function consumeExtensions(
@@ -234,6 +247,7 @@ class BusFactory
         ?int $maxRuntime = null,
         ?int $timeout = null,
         bool $killOnTimeout = false,
+        ?ContainerInterface $container = null,
     ): ExtensionInterface {
         if ($maxAttempts !== null && $maxAttempts < 0) {
             throw new InvalidArgumentException('Consume `maxAttempts` must be null or a non-negative integer.');
@@ -284,6 +298,7 @@ class BusFactory
             $configName,
             static::CONSUME_EXTENSIONS,
             $logger,
+            $container,
         );
         foreach ($userExtensions as $userExtension) {
             foreach ($extensions as $builtIn) {
@@ -318,10 +333,14 @@ class BusFactory
      *
      * @param string $configName Queue config name.
      * @param string $key Config key holding the middleware list.
+     * @param \Cake\Core\ContainerInterface|null $container Application container.
      * @return list<\Cake\Queue\Bus\BusMiddlewareInterface>
      */
-    protected static function userMiddleware(string $configName, string $key): array
-    {
+    protected static function userMiddleware(
+        string $configName,
+        string $key,
+        ?ContainerInterface $container,
+    ): array {
         $config = QueueManager::getConfig($configName) ?? [];
         $list = $config[$key] ?? [];
         if (!is_array($list)) {
@@ -329,9 +348,6 @@ class BusFactory
                 sprintf('Queue config `%s.%s` must be a list of bus middleware.', $configName, $key),
             );
         }
-
-        $global = QueueManager::getContainer();
-        $container = $global instanceof ContainerInterface ? $global : null;
 
         $resolved = [];
         foreach ($list as $middleware) {

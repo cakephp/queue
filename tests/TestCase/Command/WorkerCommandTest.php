@@ -29,9 +29,11 @@ use Cake\Queue\Bus\BusProcessor;
 use Cake\Queue\Bus\Stamp\RejectOnTimeoutStamp;
 use Cake\Queue\Command\WorkerCommand;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Interop\Queue\Processor as InteropProcessor;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Psr\Log\NullLogger;
@@ -539,12 +541,23 @@ class WorkerCommandTest extends TestCase
 
         $listener = new RecordingListener();
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[RecordingListener::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [RecordingListener::class, true]]);
         $container->method('get')->willReturnMap([[RecordingListener::class, $listener]]);
 
         $resolved = $this->resolveListener(new WorkerCommand($container));
 
         $this->assertSame($listener, $resolved);
+        $worker = new WorkerCommand(queue: new QueueService($container));
+        $this->assertSame($listener, $this->resolveListener($worker));
+    }
+
+    public function testWorkerRejectsMismatchedContainer(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new WorkerCommand(
+            $this->createStub(ContainerInterface::class),
+            new QueueService($this->createStub(ContainerInterface::class)),
+        );
     }
 
     public function testListenerWithRequiredArgsAbortsWithoutContainer(): void
@@ -570,7 +583,7 @@ class WorkerCommandTest extends TestCase
         ]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[RecordingListener::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [RecordingListener::class, true]]);
         $container->method('get')->willReturnMap([[RecordingListener::class, new stdClass()]]);
 
         $io = $this->createMock(ConsoleIo::class);
@@ -590,7 +603,7 @@ class WorkerCommandTest extends TestCase
         ]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[RecordingListener::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [RecordingListener::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
 
         $io = $this->createMock(ConsoleIo::class);
@@ -647,7 +660,7 @@ class WorkerCommandTest extends TestCase
 
         $processor = new TestCustomProcessor();
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[TestCustomProcessor::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [TestCustomProcessor::class, true]]);
         $container->method('get')->willReturnMap([[TestCustomProcessor::class, $processor]]);
 
         $resolved = $this->resolveProcessor(new WorkerCommand($container), 'proc-container');
@@ -660,7 +673,7 @@ class WorkerCommandTest extends TestCase
         QueueManager::setConfig('proc-container', ['url' => 'null:', 'processor' => TestCustomProcessor::class]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[TestCustomProcessor::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [TestCustomProcessor::class, true]]);
         $container->method('get')->willReturnMap([[TestCustomProcessor::class, new stdClass()]]);
 
         $io = $this->createMock(ConsoleIo::class);
@@ -678,7 +691,7 @@ class WorkerCommandTest extends TestCase
         QueueManager::setConfig('proc-container', ['url' => 'null:', 'processor' => TestCustomProcessor::class]);
 
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[TestCustomProcessor::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [TestCustomProcessor::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
 
         $io = $this->createMock(ConsoleIo::class);

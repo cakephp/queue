@@ -55,10 +55,15 @@ final class ConsumptionExtensionResolver
      * @param string $configName Queue config name.
      * @param string $key Config key holding the extension list.
      * @param \Psr\Log\LoggerInterface $logger Logger instance.
+     * @param \Cake\Core\ContainerInterface|null $container Application container.
      * @return list<object>
      */
-    public static function resolveUserExtensions(string $configName, string $key, LoggerInterface $logger): array
-    {
+    public static function resolveUserExtensions(
+        string $configName,
+        string $key,
+        LoggerInterface $logger,
+        ?ContainerInterface $container = null,
+    ): array {
         $config = QueueManager::getConfig($configName) ?? [];
         $list = $config[$key] ?? [];
         if (!is_array($list)) {
@@ -66,9 +71,6 @@ final class ConsumptionExtensionResolver
                 sprintf('Queue config `%s.%s` must be a list of consumption extensions.', $configName, $key),
             );
         }
-
-        $global = QueueManager::getContainer();
-        $container = $global instanceof ContainerInterface ? $global : null;
 
         $resolved = [];
         foreach ($list as $extension) {

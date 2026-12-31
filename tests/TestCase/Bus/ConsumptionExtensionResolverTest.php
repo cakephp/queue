@@ -86,7 +86,6 @@ class ConsumptionExtensionResolverTest extends TestCase
         $returned = new RecordingExtension('closure', $calls);
         $logger = new NullLogger();
         $seen = [];
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
@@ -129,7 +128,6 @@ class ConsumptionExtensionResolverTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturnMap([[RecordingExtension::class, true]]);
         $container->method('get')->willReturnMap([[RecordingExtension::class, $prepared]]);
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
@@ -137,13 +135,9 @@ class ConsumptionExtensionResolverTest extends TestCase
             ],
         ]);
 
-        try {
-            $resolved = ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger());
+        $resolved = ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger(), container: $container);
 
-            $this->assertSame([$prepared], $resolved);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $this->assertSame([$prepared], $resolved);
     }
 
     public function testResolveAcceptsContainerServiceId(): void
@@ -153,26 +147,20 @@ class ConsumptionExtensionResolverTest extends TestCase
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturnMap([['my.recording_extension', true]]);
         $container->method('get')->willReturnMap([['my.recording_extension', $prepared]]);
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => ['my.recording_extension'],
         ]);
 
-        try {
-            $resolved = ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger());
+        $resolved = ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger(), container: $container);
 
-            $this->assertSame([$prepared], $resolved);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $this->assertSame([$prepared], $resolved);
     }
 
     public function testResolvePropagatesTypeErrorForClosureRequiringNonNullableContainer(): void
     {
         $calls = [];
         $returned = new RecordingExtension('closure', $calls);
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
@@ -190,7 +178,6 @@ class ConsumptionExtensionResolverTest extends TestCase
 
     public function testResolveDoesNotWrapTypeErrorsFromClosureBody(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
@@ -224,20 +211,17 @@ class ConsumptionExtensionResolverTest extends TestCase
         $error = new RuntimeException('has() blew up.');
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willThrowException($error);
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => ['my.service'],
         ]);
 
         try {
-            ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger());
+            ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger(), container: $container);
             $this->fail('A throwing container `has()` must surface as InvalidArgumentException.');
         } catch (InvalidArgumentException $exception) {
             $this->assertStringContainsString('could not be resolved', $exception->getMessage());
             $this->assertSame($error, $exception->getPrevious());
-        } finally {
-            QueueManager::setContainer(null);
         }
     }
 
@@ -247,7 +231,6 @@ class ConsumptionExtensionResolverTest extends TestCase
         $returned = new RecordingExtension('closure', $calls);
         $seenContainer = null;
         $container = $this->createStub(ContainerInterface::class);
-        QueueManager::setContainer($container);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
@@ -259,19 +242,14 @@ class ConsumptionExtensionResolverTest extends TestCase
             ],
         ]);
 
-        try {
-            $resolved = ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger());
+        $resolved = ConsumptionExtensionResolver::resolveUserExtensions('bus-a', 'consumeExtensions', new NullLogger(), container: $container);
 
-            $this->assertSame($container, $seenContainer);
-            $this->assertSame([$returned], $resolved);
-        } finally {
-            QueueManager::setContainer(null);
-        }
+        $this->assertSame($container, $seenContainer);
+        $this->assertSame([$returned], $resolved);
     }
 
     public function testResolveRejectsClosureReturningNull(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
@@ -287,7 +265,6 @@ class ConsumptionExtensionResolverTest extends TestCase
 
     public function testResolveRejectsClosureReturningNonExtension(): void
     {
-        QueueManager::setContainer(null);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
             'consumeExtensions' => [
