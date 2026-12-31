@@ -27,7 +27,7 @@ declare(strict_types=1);
 
 namespace App\Queue;
 
-use Cake\Core\ContainerInterface;
+use Cake\Container\ContainerInterface;
 use Cake\Event\EventDispatcherTrait;
 use Cake\Queue\Job\JobExecutionTrait;
 use Cake\Queue\Job\Message;

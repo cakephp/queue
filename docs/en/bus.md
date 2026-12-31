@@ -23,7 +23,7 @@ Declare middleware per queue in the queue configuration:
         'dispatchMiddleware' => [
             \App\Queue\TenantTagMiddleware::class, // class name, resolved from the container when available
             new \App\Queue\MetricsMiddleware($registry), // prebuilt instance
-            static fn (?\Cake\Core\ContainerInterface $c) => new \App\Queue\SigningMiddleware($c), // factory
+            static fn (?\Cake\Container\ContainerInterface $c) => new \App\Queue\SigningMiddleware($c), // factory
         ],
     ],
 ];

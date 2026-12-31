@@ -128,6 +128,8 @@ class EnqueueClient
         $this->logger = $logger ?: new NullLogger();
         $this->container = $container;
         $this->build($config);
+        // Only connection creation needs the container. Do not retain the client cache key.
+        $this->container = null;
     }
 
     /**

@@ -29,6 +29,7 @@ use Cake\Queue\Consumption\RemoveUniqueJobIdFromCacheExtension;
 use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\Listener\FailedJobsListener;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Closure;
 use DateTime;
 use Enqueue\Consumption\ChainExtension;
@@ -39,8 +40,6 @@ use Interop\Queue\Processor as InteropProcessor;
 use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
-use ReflectionClass;
-use ReflectionMethod;
 use Throwable;
 
 /**
@@ -55,7 +54,7 @@ use Throwable;
  * per-message state in the properties of a shared instance leaks across
  * messages. The transport send itself dominates the cost of a fresh
  * assembly. `reset()` is kept as a no-op for backward compatibility and
- * `QueueManager` still calls it on config drops and container swaps.
+ * `QueueManager` still calls it on config drops.
  */
 class BusFactory
 {
@@ -68,6 +67,11 @@ class BusFactory
      * Queue config key holding the consume-side user middleware list.
      */
     public const CONSUME_MIDDLEWARE = 'consumeMiddleware';
+
+    /**
+     * Queue config key holding the user consumption extension list.
+     */
+    public const CONSUME_EXTENSIONS = 'consumeExtensions';
 
     /**
      * Drop cached buses.
@@ -120,14 +124,21 @@ class BusFactory
      *  used by the queue manager and skips job attribute resolution for
      *  config, queue, delay, expires, and priority.
      * @param string $configName Queue config name.
+     * @param \Cake\Container\ContainerInterface|null $container Application container.
+     * @param \Cake\Queue\QueueService|null $queue Transport provider.
      * @return \Cake\Queue\Bus\MessageBus
      */
-    public static function dispatchBus(string $configName): MessageBus
-    {
+    public static function dispatchBus(
+        string $configName,
+        ?ContainerInterface $container = null,
+        ?QueueService $queue = null,
+    ): MessageBus {
+        $queue = QueueService::resolve($container, $queue);
+
         return new MessageBus([
-            ...static::userMiddleware($configName, static::DISPATCH_MIDDLEWARE),
+            ...static::userMiddleware($configName, static::DISPATCH_MIDDLEWARE, $queue->getCakeContainer()),
             new UniqueCheckMiddleware(),
-            new SendMiddleware(),
+            new SendMiddleware($queue),
         ]);
     }
 
@@ -148,10 +159,14 @@ class BusFactory
      *
      * @param string $configName Queue config name.
      * @param array{logger?: \Psr\Log\LoggerInterface, processor?: \Interop\Queue\Processor|null, listener?: \Cake\Event\EventListenerInterface|null} $options Bus options.
+     * @param \Cake\Container\ContainerInterface|null $container Application container.
      * @return \Cake\Queue\Bus\MessageBus
      */
-    public static function consumeBus(string $configName, array $options = []): MessageBus
-    {
+    public static function consumeBus(
+        string $configName,
+        array $options = [],
+        ?ContainerInterface $container = null,
+    ): MessageBus {
         $processor = $options['processor'] ?? null;
         $listener = $options['listener'] ?? null;
         $logger = $options['logger'] ?? null;
@@ -200,7 +215,7 @@ class BusFactory
         }
 
         return new MessageBus([
-            ...static::userMiddleware($configName, static::CONSUME_MIDDLEWARE),
+            ...static::userMiddleware($configName, static::CONSUME_MIDDLEWARE, $container),
             $terminal,
         ]);
     }
@@ -210,7 +225,12 @@ class BusFactory
      *
      * The assembly moved here verbatim from `WorkerCommand::getQueueExtension()`:
      * logger, attempt limiting with failed-job recording, optional consumption
-     * limits and unique-job cache release.
+     * limits and unique-job cache release. User extensions declared under
+     * the `consumeExtensions` connection config key are appended after the
+     * built-ins in config order. Declaring one whose class matches a
+     * built-in (subclasses included) fails loudly instead of duplicating
+     * or replacing it: built-ins are configured through this method's
+     * arguments and the worker options.
      *
      * @param string $configName Queue config name.
      * @param \Psr\Log\LoggerInterface $logger Logger instance.
@@ -219,6 +239,7 @@ class BusFactory
      * @param int|null $maxRuntime Maximum number of seconds the worker will run.
      * @param int|null $timeout Fallback job timeout in seconds. Null disables the worker-level timeout; per-message stamps and job attribute/static declarations still apply.
      * @param bool $killOnTimeout Terminate the worker process on timeout instead of unwinding the job.
+     * @param \Cake\Container\ContainerInterface|null $container Application container.
      * @return \Enqueue\Consumption\ExtensionInterface
      */
     public static function consumeExtensions(
@@ -229,6 +250,7 @@ class BusFactory
         ?int $maxRuntime = null,
         ?int $timeout = null,
         bool $killOnTimeout = false,
+        ?ContainerInterface $container = null,
     ): ExtensionInterface {
         if ($maxAttempts !== null && $maxAttempts < 0) {
             throw new InvalidArgumentException('Consume `maxAttempts` must be null or a non-negative integer.');
@@ -275,6 +297,30 @@ class BusFactory
             $extensions[] = new RemoveUniqueJobIdFromCacheExtension($config['uniqueCacheKey']);
         }
 
+        $userExtensions = ConsumptionExtensionResolver::resolveUserExtensions(
+            $configName,
+            static::CONSUME_EXTENSIONS,
+            $logger,
+            $container,
+        );
+        foreach ($userExtensions as $userExtension) {
+            foreach ($extensions as $builtIn) {
+                $builtInClass = $builtIn::class;
+                if ($userExtension instanceof $builtInClass) {
+                    throw new InvalidArgumentException(sprintf(
+                        'Queue config `%s.%s` may not declare `%s`: it duplicates a built-in consumption extension.',
+                        $configName,
+                        static::CONSUME_EXTENSIONS,
+                        $builtInClass,
+                    ));
+                }
+            }
+        }
+
+        foreach ($userExtensions as $userExtension) {
+            $extensions[] = $userExtension;
+        }
+
         return new ChainExtension($extensions);
     }
 
@@ -290,10 +336,14 @@ class BusFactory
      *
      * @param string $configName Queue config name.
      * @param string $key Config key holding the middleware list.
+     * @param \Cake\Container\ContainerInterface|null $container Application container.
      * @return list<\Cake\Queue\Bus\BusMiddlewareInterface>
      */
-    protected static function userMiddleware(string $configName, string $key): array
-    {
+    protected static function userMiddleware(
+        string $configName,
+        string $key,
+        ?ContainerInterface $container,
+    ): array {
         $config = QueueManager::getConfig($configName) ?? [];
         $list = $config[$key] ?? [];
         if (!is_array($list)) {
@@ -301,9 +351,6 @@ class BusFactory
                 sprintf('Queue config `%s.%s` must be a list of bus middleware.', $configName, $key),
             );
         }
-
-        $global = QueueManager::getContainer();
-        $container = $global instanceof ContainerInterface ? $global : null;
 
         $resolved = [];
         foreach ($list as $middleware) {
@@ -382,29 +429,17 @@ class BusFactory
     }
 
     /**
-     * Check whether a middleware class can be built without constructor arguments.
+     * Check whether a class can be built without constructor arguments.
      *
      * Anything else (non-instantiable classes, non-public constructors, or
      * constructors with required parameters) must come from the container or
      * a factory closure, so the failure surfaces as an
      * `InvalidArgumentException` instead of a raw engine error from `new`.
      *
-     * @param class-string $class Middleware class name.
+     * @param class-string $class Class name.
      */
     public static function canInstantiateWithoutArguments(string $class): bool
     {
-        if (!class_exists($class)) {
-            return false;
-        }
-
-        $reflection = new ReflectionClass($class);
-        if (!$reflection->isInstantiable()) {
-            return false;
-        }
-
-        $constructor = $reflection->getConstructor();
-
-        return !$constructor instanceof ReflectionMethod
-            || ($constructor->isPublic() && $constructor->getNumberOfRequiredParameters() === 0);
+        return InstantiabilityChecker::canInstantiateWithoutArguments($class);
     }
 }
