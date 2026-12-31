@@ -201,7 +201,7 @@ class QueueManager
      */
     public static function engine(string $name, ?ContainerInterface $container = null): EnqueueClient
     {
-        $service = $container === null ? static::getService() : new QueueService($container);
+        $service = $container instanceof ContainerInterface ? new QueueService($container) : static::getService();
 
         return $service->engine($name);
     }

@@ -130,7 +130,7 @@ class BusFactory
         ?ContainerInterface $container = null,
         ?QueueService $queue = null,
     ): MessageBus {
-        if ($queue === null && $container !== null) {
+        if (!$queue instanceof QueueService && $container instanceof ContainerInterface) {
             $queue = new QueueService($container);
         }
 
