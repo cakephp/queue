@@ -106,6 +106,12 @@ class EnqueueClientConfigTest extends TestCase
         EnqueueClientConfig::normalize(['transport' => 'null:', 'extensions' => ['signal' => true]]);
     }
 
+    public function testNormalizeRejectsConsumeExtensionsUnderUrlExtensions(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        EnqueueClientConfig::normalize(['transport' => 'null:', 'extensions' => ['consumeExtensions' => []]]);
+    }
+
     public function testNormalizeClientRejectsEmptyRouterQueue(): void
     {
         $this->expectException(InvalidArgumentException::class);
