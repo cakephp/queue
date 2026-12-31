@@ -8,8 +8,10 @@ Existing `QueueManager::push()` calls work unchanged. If you used
 `QueueManager::setContainer()` or `getContainer()` during 3.x development,
 inject `Cake\Queue\QueueService` instead. Outside a CakePHP application,
 construct `new QueueService($container)` and call `push()` or `engine()` on it.
-Passing a container directly to `QueueManager::engine()` now builds an isolated
-client for that call, even when a default client already exists.
+Passing a container to `QueueManager::engine()` or `BusFactory::dispatchBus()`
+uses its registered queue service. Without a registration, calls with the same
+container reuse transport clients. Different containers keep separate clients.
+If you supply both a queue service and a container, they must match.
 
 If you build buses or consumption extensions directly with `BusFactory`,
 pass the application container with the `container` named argument to resolve

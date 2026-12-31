@@ -130,12 +130,10 @@ class BusFactory
         ?ContainerInterface $container = null,
         ?QueueService $queue = null,
     ): MessageBus {
-        if (!$queue instanceof QueueService && $container instanceof ContainerInterface) {
-            $queue = new QueueService($container);
-        }
+        $queue = QueueService::resolve($container, $queue);
 
         return new MessageBus([
-            ...static::userMiddleware($configName, static::DISPATCH_MIDDLEWARE, $container),
+            ...static::userMiddleware($configName, static::DISPATCH_MIDDLEWARE, $queue->getCakeContainer()),
             new UniqueCheckMiddleware(),
             new SendMiddleware($queue),
         ]);

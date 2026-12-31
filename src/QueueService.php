@@ -47,11 +47,67 @@ class QueueService
     private WeakMap $clients;
 
     /**
+     * Share clients for containers without a registered queue service.
+     * Caching the service itself would keep the weak key alive via its container.
+     *
+     * @var \WeakMap<\Psr\Container\ContainerInterface, \WeakMap<\Cake\Queue\QueueConfig, \Cake\Queue\Client\EnqueueClient>>|null
+     */
+    private static ?WeakMap $fallbackClients = null;
+
+    /**
      * @param \Psr\Container\ContainerInterface|null $container Application services.
      */
     public function __construct(private readonly ?ContainerInterface $container = null)
     {
         $this->clients = new WeakMap();
+    }
+
+    /**
+     * Resolve one service for both middleware and transport.
+     *
+     * @param \Psr\Container\ContainerInterface|null $container Application services.
+     * @param \Cake\Queue\QueueService|null $queue Explicit service.
+     * @return self
+     */
+    public static function resolve(?ContainerInterface $container = null, ?self $queue = null): self
+    {
+        if (!$container instanceof ContainerInterface) {
+            return $queue ?? QueueManager::getService();
+        }
+
+        if (!$queue instanceof self && $container->has(self::class)) {
+            $queue = $container->get(self::class);
+            if (!$queue instanceof self) {
+                throw new InvalidArgumentException('The registered queue service must be a QueueService.');
+            }
+        }
+
+        if ($queue instanceof self) {
+            if ($queue->container !== $container) {
+                throw new InvalidArgumentException('The queue service and container must belong to the same application.');
+            }
+
+            return $queue;
+        }
+
+        self::$fallbackClients ??= new WeakMap();
+        $queue = new self($container);
+        $clients = self::$fallbackClients[$container] ?? null;
+        if ($clients instanceof WeakMap) {
+            $queue->clients = $clients;
+        } else {
+            self::$fallbackClients[$container] = $queue->clients;
+        }
+
+        return $queue;
+    }
+
+    /**
+     * @return \Cake\Core\ContainerInterface|null
+     */
+    public function getCakeContainer(): ?CakeContainerInterface
+    {
+        return $this->container instanceof CakeContainerInterface ? $this->container : null;
     }
 
     /**
@@ -252,8 +308,7 @@ class QueueService
             $metadata,
         );
         $envelope = new Envelope($dispatch, $stamps);
-        $container = $this->container instanceof CakeContainerInterface ? $this->container : null;
-        $finished = BusFactory::dispatchBus($name, $container, $this)->handle($envelope);
+        $finished = BusFactory::dispatchBus($name, queue: $this)->handle($envelope);
 
         return DispatchResult::fromEnvelope($finished);
     }

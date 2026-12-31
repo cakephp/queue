@@ -196,14 +196,12 @@ class QueueManager
 
     /**
      * @param string $name Queue configuration name.
-     * @param \Psr\Container\ContainerInterface|null $container Optional isolated container for this call.
+     * @param \Psr\Container\ContainerInterface|null $container Optional container whose queue clients should be used.
      * @return \Cake\Queue\Client\EnqueueClient
      */
     public static function engine(string $name, ?ContainerInterface $container = null): EnqueueClient
     {
-        $service = $container instanceof ContainerInterface ? new QueueService($container) : static::getService();
-
-        return $service->engine($name);
+        return QueueService::resolve($container)->engine($name);
     }
 
     /**

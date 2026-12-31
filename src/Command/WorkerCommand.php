@@ -42,14 +42,20 @@ use Throwable;
  */
 class WorkerCommand extends Command
 {
+    protected readonly ?ContainerInterface $container;
+
+    protected readonly QueueService $queue;
+
     /**
      * @param \Cake\Core\ContainerInterface|null $container DI container instance
      * @param \Cake\Queue\QueueService|null $queue Queue service.
      */
     public function __construct(
-        protected readonly ?ContainerInterface $container = null,
-        protected readonly ?QueueService $queue = null,
+        ?ContainerInterface $container = null,
+        ?QueueService $queue = null,
     ) {
+        $this->queue = QueueService::resolve($container, $queue);
+        $this->container = $this->queue->getCakeContainer();
     }
 
     /**
@@ -368,7 +374,7 @@ class WorkerCommand extends Command
             $processor = new BusProcessor($bus, $this->container, $config, BusFactory::stampTypes($config), $logger);
         }
 
-        $client = ($this->queue ?? new QueueService($this->container))->engine($config);
+        $client = $this->queue->engine($config);
         $queue = $args->getOption('queue')
             ? (string)$args->getOption('queue')
             : Configure::read(sprintf('Queue.%s.queue', $config), 'default');

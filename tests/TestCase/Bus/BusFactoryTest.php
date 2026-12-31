@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace Cake\Queue\Test\TestCase\Bus;
 
 use Cake\Cache\Cache;
+use Cake\Core\Container;
 use Cake\Core\ContainerInterface;
 use Cake\Queue\Bus\BusFactory;
 use Cake\Queue\Bus\Dispatch;
@@ -31,6 +32,7 @@ use Cake\Queue\Consumption\LimitConsumedMessagesExtension;
 use Cake\Queue\Consumption\TimeoutExtension;
 use Cake\Queue\Job\Message;
 use Cake\Queue\QueueManager;
+use Cake\Queue\QueueService;
 use Cake\Queue\Test\TestCase\QueueTestTrait;
 use Cake\TestSuite\TestCase;
 use Enqueue\Consumption\ChainExtension;
@@ -446,11 +448,55 @@ class BusFactoryTest extends TestCase
         BusFactory::dispatchBus('bus-a');
     }
 
+    public function testDispatchBusesReuseTransportForContainer(): void
+    {
+        QueueManager::setConfig('bus-a', [
+            'url' => ['transport' => ['dsn' => 'null:', 'connection_factory_class' => NullConnectionFactory::class]],
+        ]);
+        $container = new Container();
+        $calls = 0;
+        $container->add(NullConnectionFactory::class, static function () use (&$calls): NullConnectionFactory {
+            $calls++;
+
+            return new NullConnectionFactory();
+        });
+        $envelope = new Envelope(new Dispatch(LogToDebugJob::class, 'execute', [], null, 'default', 'bus-a'));
+        BusFactory::dispatchBus('bus-a', $container)->handle($envelope);
+        BusFactory::dispatchBus('bus-a', $container)->handle($envelope);
+        QueueManager::engine('bus-a', $container);
+
+        $this->assertSame(1, $calls);
+    }
+
+    public function testDispatchBusUsesRegisteredService(): void
+    {
+        QueueManager::setConfig('bus-a', ['url' => 'null:']);
+        $container = new Container();
+        $queue = new QueueService($container);
+        $container->add(QueueService::class, $queue);
+        $client = $queue->engine('bus-a');
+        $this->assertSame($client, QueueManager::engine('bus-a', $container));
+        $sent = false;
+        $client->getEventManager()->on('Queue.produce.success', static function () use (&$sent): void {
+            $sent = true;
+        });
+
+        $envelope = new Envelope(new Dispatch(LogToDebugJob::class, 'execute', [], null, 'default', 'bus-a'));
+        BusFactory::dispatchBus('bus-a', $container)->handle($envelope);
+        $this->assertTrue($sent);
+    }
+
+    public function testDispatchBusRejectsMismatchedContainer(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        BusFactory::dispatchBus('bus-a', new Container(), new QueueService(new Container()));
+    }
+
     public function testNonClassMiddlewareIdResolvesFromContainer(): void
     {
         $middleware = new CountingMiddleware();
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([['mailer.transport', true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], ['mailer.transport', true]]);
         $container->method('get')->willReturnMap([['mailer.transport', $middleware]]);
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',
@@ -466,7 +512,7 @@ class BusFactoryTest extends TestCase
     public function testFailingContainerGetAbortsCleanly(): void
     {
         $container = $this->createStub(ContainerInterface::class);
-        $container->method('has')->willReturnMap([[NoArgRecordingMiddleware::class, true]]);
+        $container->method('has')->willReturnMap([[QueueService::class, false], [NoArgRecordingMiddleware::class, true]]);
         $container->method('get')->willThrowException(new RuntimeException('Wiring failure.'));
         QueueManager::setConfig('bus-a', [
             'url' => 'null:',

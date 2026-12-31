@@ -47,6 +47,7 @@ use TestApp\Dto\OrderItemDto;
 use TestApp\Job\LogToDebugJob;
 use TestApp\Job\UniqueJob;
 use TypeError;
+use WeakReference;
 
 /**
  * QueueManager test
@@ -181,10 +182,25 @@ class QueueManagerTest extends TestCase
     {
         QueueManager::setConfig('test', ['url' => 'null:']);
         $first = QueueManager::engine('test');
-        $override = QueueManager::engine('test', $this->createStub(ContainerInterface::class));
+        $container = $this->createStub(ContainerInterface::class);
+        $override = QueueManager::engine('test', $container);
+        $this->assertSame($override, QueueManager::engine('test', $container));
+        $this->assertNotSame($override, QueueManager::engine('test', $this->createStub(ContainerInterface::class)));
 
         $this->assertNotSame($first, $override);
         $this->assertSame($first, QueueManager::engine('test'));
+    }
+
+    public function testFallbackCacheDoesNotRetainContainer(): void
+    {
+        QueueManager::setConfig('test', ['url' => 'null:']);
+        $container = new Container();
+        $reference = WeakReference::create($container);
+        QueueManager::engine('test', $container);
+        unset($container);
+        gc_collect_cycles();
+
+        $this->assertNull($reference->get());
     }
 
     public function testDropInvalidatesClientsAcrossServices(): void
